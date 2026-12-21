@@ -32,6 +32,7 @@ export interface Save {
   leaguePosition: number;
   leagueSize: number;
   leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
+  competitions?: SaveCompetition[]; // every competition of the current season, from the .fm import
   importedFrom?: { game: string; build: string; importedAt: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
   createdAt: string;
   updatedAt: string;
@@ -180,6 +181,26 @@ export interface LeagueRow {
   gf: number;
   ga: number;
   points: number;
+}
+
+/** A competition read from the .fm save: its tables (one per group) and all of this season's matches. */
+export interface SaveCompetition {
+  key: string; // the save's competition id
+  name: string;
+  isLeague: boolean;
+  tables: { rows: (LeagueRow & { position: number; isUs: boolean })[] }[];
+  matches: CompetitionMatch[];
+}
+
+export interface CompetitionMatch {
+  date: string | null;
+  round?: string; // "Quarter-final", "Final"...
+  home: string;
+  away: string;
+  homeGoals: number | null;
+  awayGoals: number | null;
+  played: boolean;
+  us: boolean; // our first team plays in it
 }
 
 export interface SaveSnapshot {

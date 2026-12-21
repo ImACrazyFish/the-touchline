@@ -1,4 +1,4 @@
-import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveEventInput, SaveInput } from "../types";
+import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
 
 // Turns what the .fm reader found into THE TOUCHLINE's own save, events, fixtures and table.
@@ -22,6 +22,7 @@ export interface ImportPlan {
   events: SaveEventInput[];
   fixtures: NewFixture[];
   table: LeagueRow[];
+  competitions: SaveCompetition[];
 }
 
 const compKey = (id: number | null) => (id === null ? "none" : String(id));
@@ -221,7 +222,61 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
 
   const snapshot = snapshotEvent(s, save, table);
   if (snapshot) events.push(snapshot);
-  return { events, fixtures, table };
+  return { events, fixtures, table, competitions: competitionsFor(s, save, names) };
+}
+
+/** "semi_final" -> "Semi-final", "group_stage_1" -> "Group stage 1". */
+export function roundLabel(round: string | null | undefined): string | undefined {
+  if (!round) return undefined;
+  const text = round.replace(/_/g, " ").replace(/\bsemi final\b/, "semi-final").replace(/\bquarter final\b/, "quarter-final");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Every competition of this season with the names the user confirmed: league first, then by how much we play in it. */
+export function competitionsFor(s: FmSaveSummary, save: SaveInput, names: CompetitionNames): SaveCompetition[] {
+  const ourName = s.club?.name;
+  const rename = (club: string) => (club === ourName ? save.clubName : club);
+  const league = leagueKey(s);
+  const used = new Map<string, number>();
+  const list = (s.competitions ?? []).map((c) => {
+    const key = compKey(c.competitionId);
+    const isLeague = key === league;
+    const base = isLeague ? save.league : names[key]?.trim() || "Cup";
+    used.set(base, (used.get(base) ?? 0) + 1);
+    // Rounds fmsave has no name for: number them in the order they're played.
+    const rounds = new Map<number, string>();
+    if (!isLeague) {
+      for (const m of [...c.matches].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))) {
+        if (m.round || m.roundCode == null || rounds.has(m.roundCode)) continue;
+        rounds.set(m.roundCode, `Round ${rounds.size + 1}`);
+      }
+    }
+    return {
+      key,
+      name: base,
+      isLeague,
+      tables: c.tables.map((t) => ({
+        rows: t.rows.map((r) => ({
+          position: r.position, club: r.isUs ? save.clubName : r.club, isUs: r.isUs,
+          played: r.played, won: r.won, drawn: r.drawn, lost: r.lost, gf: r.gf, ga: r.ga, points: r.points,
+        })),
+      })),
+      matches: c.matches.map((m) => ({
+        date: m.date, round: roundLabel(m.round) ?? rounds.get(m.roundCode ?? -1), home: rename(m.home), away: rename(m.away),
+        homeGoals: m.homeGoals, awayGoals: m.awayGoals, played: m.played, us: m.us,
+      })),
+    };
+  });
+  // Unnamed cups would all read "Cup": number them so the tabs stay apart.
+  const seen = new Map<string, number>();
+  for (const c of list) {
+    if ((used.get(c.name) ?? 0) < 2) continue;
+    const n = (seen.get(c.name) ?? 0) + 1;
+    seen.set(c.name, n);
+    c.name = `${c.name} ${n}`;
+  }
+  const ours = (c: SaveCompetition) => c.matches.filter((m) => m.us).length;
+  return list.sort((a, b) => Number(b.isLeague) - Number(a.isLeague) || ours(b) - ours(a));
 }
 
 /** Scorers, ratings, player of the match and team stats, when the save still holds the match. */

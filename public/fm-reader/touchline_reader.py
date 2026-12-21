@@ -94,6 +94,7 @@ def _fixtures(save: Any, club_uid: int, team_ids: set[int]) -> list[dict[str, An
             "awayGoals": f.away_goals,
             "played": bool(f.played),
             "stadium": f.stadium_name,
+            "season": f.season_start_year,
         })
     out.sort(key=lambda r: r["date"] or "")
     return out
@@ -131,6 +132,58 @@ def _table(save: Any, club_uid: int, fixtures: list[dict[str, Any]]) -> dict[str
             for r in sorted(best.rows, key=lambda r: r.position)
         ],
     }
+
+
+def _competitions(save: Any, club_uid: int, ours: list[dict[str, Any]], league_id: Any) -> list[dict[str, Any]]:
+    """Every competition the first team plays in this season: all its tables and all its matches."""
+    def season_of(cid: Any) -> int | None:
+        years = [f["season"] for f in ours if f["competitionId"] == cid and f["season"] is not None]
+        return max(years) if years else None
+
+    current = season_of(league_id) if league_id is not None else None
+    if current is None:
+        years = [f["season"] for f in ours if f["season"] is not None]
+        current = max(years) if years else None
+    if current is None:
+        return []
+    ids = {f["competitionId"] for f in ours if f["season"] == current and f["competitionId"] is not None}
+    comps: dict[Any, dict[str, Any]] = {cid: {"competitionId": cid, "tables": [], "matches": []} for cid in ids}
+    for f in save.fixtures():
+        comp = comps.get(f.competition_id)
+        if comp is None or f.season_start_year != current:
+            continue
+        us = club_uid in (f.home_club_uid, f.away_club_uid) and (f.home_team_slot if f.home_club_uid == club_uid else f.away_team_slot) in (0, None)
+        comp["matches"].append({
+            "date": _iso(f.date),
+            "round": _label(f.round),
+            # FM's raw round code: groups the matches of one round when fmsave has no label for it.
+            "roundCode": None if f.round is None else getattr(f.round, "raw", None),
+            "home": f.home_club_name or "Unknown",
+            "away": f.away_club_name or "Unknown",
+            "homeGoals": f.home_goals,
+            "awayGoals": f.away_goals,
+            "played": bool(f.played),
+            "us": bool(us),
+        })
+    for t in save.league_tables():
+        comp = comps.get(t.competition_id)
+        if comp is None or len(t.rows) < 2:
+            continue
+        comp["tables"].append({"rows": [
+            {
+                "position": r.position,
+                "club": r.club_name or "Unknown",
+                "isUs": r.club_uid == club_uid and r.team_slot in (0, None),
+                "played": r.played, "won": r.won, "drawn": r.drawn, "lost": r.lost,
+                "gf": r.goals_for, "ga": r.goals_against, "points": r.points,
+            }
+            for r in sorted(t.rows, key=lambda r: r.position)
+        ]})
+    for comp in comps.values():
+        comp["matches"].sort(key=lambda m: m["date"] or "")
+        # Our own group first.
+        comp["tables"].sort(key=lambda t: not any(r["isUs"] for r in t["rows"]))
+    return list(comps.values())
 
 
 def _squad(save: Any, club_uid: int) -> list[dict[str, Any]]:
@@ -413,6 +466,7 @@ def summarise(path: str) -> str:
             "transfers": [],
             "offers": [],
             "injuries": [],
+            "competitions": [],
             "names": {"nationDbId": None, "competitionDbIds": {}},
             "warnings": c.warnings,
         }
@@ -432,6 +486,7 @@ def summarise(path: str) -> str:
         result["fixtures"] = c.run("fixtures", lambda: _fixtures(save, uid, team_ids), [])
         recent = [f for f in result["fixtures"] if not info.game_date or f["date"] is None or f["date"] >= _iso(date(info.game_date.year - 1, info.game_date.month, min(info.game_date.day, 28)))]
         result["table"] = c.run("league table", lambda: _table(save, uid, recent), None)
+        result["competitions"] = c.run("competitions", lambda: _competitions(save, uid, result["fixtures"], (result["table"] or {}).get("competitionId")), [])
         c.run("match details", lambda: _match_details(save, result["fixtures"]), None)
         result["transfers"] = c.run("transfers", lambda: _transfers(save, uid, info.game_date), [])
         result["offers"] = c.run("transfer offers", lambda: _offers(save, uid), [])
