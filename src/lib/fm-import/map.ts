@@ -1,5 +1,6 @@
 import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
+import { cupWinEvent, leagueFinishEvent } from "../moments";
 
 // Turns what the .fm reader found into THE TOUCHLINE's own save, events, fixtures and table.
 // Pure functions, so the import preview and the import itself always agree.
@@ -213,6 +214,12 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
       externalKey: `fm:match:${f.date}:${f.home}:${f.away}`,
       match: { homeTeam: home, awayTeam: away, homeScore: f.homeGoals, awayScore: f.awayGoals, competition, ...details },
     });
+    // A cup final won is a trophy, with a story of its own.
+    if (f.round === "final" && !isLeague) {
+      const ourScorers = (details.ratings ?? []).filter((p) => p.side === ourSide && p.goals > 0).map((p) => `${p.name}${p.goals > 1 ? ` (${p.goals})` : ""}`);
+      const won = cupWinEvent(save, competition, opp, us, them, f.date, ourScorers);
+      if (won) events.push(won);
+    }
   }
 
   events.push(...transferEvents(s, save), ...injuryEvents(s), ...rumourEvents(s, save));
@@ -230,6 +237,12 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
     club: r.isUs ? save.clubName : r.club,
     played: r.played, won: r.won, drawn: r.drawn, lost: r.lost, gf: r.gf, ga: r.ga, points: r.points,
   }));
+
+  // League won or relegation confirmed, once it can no longer change.
+  const lastLeague = events.filter((e) => e.type === "match_result" && e.match?.competition === save.league && (!s.gameDate || e.date <= s.gameDate))
+    .map((e) => e.date).sort().at(-1) ?? null;
+  const finish = leagueFinishEvent(save, table, lastLeague);
+  if (finish) events.push(finish);
 
   const snapshot = snapshotEvent(s, save, table);
   if (snapshot) events.push(snapshot);
