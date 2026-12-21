@@ -3,6 +3,8 @@ import type { Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
+import { matchSpecial, type Special } from "@/lib/moments";
+import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
@@ -33,9 +35,8 @@ interface TouchlineState {
   fixtures: Fixture[];
   table: LeagueRow[];
   fanFeeds: FanFeed[];
-  generateFanFeed(topic: SaveEvent, moods: FanMood[]): Promise<{ posts: FanPost[]; source: "ai" | "demo" }>;
-  saveFanFeed(topic: SaveEvent, posts: FanPost[], source: "ai" | "demo"): Promise<FanFeed>;
-  deleteFanFeed(id: string): Promise<void>;
+  /** Write and publish an analysis of the last month or three months. */
+  writeFormAnalysis(months: 1 | 3): Promise<Article>;
   /** The fan reactions under an article: written once, then kept with the story. `fresh` writes a new set. */
   articleFanFeed(article: Article, opts?: { fresh?: boolean }): Promise<FanFeed>;
   selectSave(id: string): void;
@@ -178,8 +179,19 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     const injuries = newest(created.filter((e) => e.type === "injury" && e.importance >= 2), 2);
     const rumours = newest(created.filter((e) => e.type === "transfer_rumour"), 3);
     const roundUp = newest(created.filter((e) => e.type === "milestone" && e.externalKey?.startsWith("fm:snapshot")), 1);
-    const jobs: { event: SaveEvent; angle: ArticleAngle }[] = [
+    // Headline moments get a feature on top: shock wins, big wins, titles, relegation, cup wins.
+    const specials = newest(created.filter((e) => e.type === "match_result"), 10)
+      .map((event) => ({ event, special: matchSpecial(target, event, history) }))
+      .filter((x): x is { event: SaveEvent; special: Special } => Boolean(x.special))
+      .slice(0, 3);
+    const moments = newest(created.filter((e) => e.type === "trophy" || e.type === "relegation"), 3).map((event) => ({
+      event,
+      special: { kind: event.type === "relegation" ? "relegation" : event.externalKey?.startsWith("fm:title") ? "title" : "cup_win", note: event.description ?? event.title } as Special,
+    }));
+    const jobs: { event: SaveEvent; angle: ArticleAngle; special?: Special }[] = [
+      ...moments.map(({ event, special }) => ({ event, angle: "analysis" as const, special })),
       ...matches.map((event) => ({ event, angle: "match_report" as const })),
+      ...specials.map(({ event, special }) => ({ event, angle: "analysis" as const, special })),
       ...moves.map((event) => ({ event, angle: "transfer" as const })),
       ...rumours.map((event) => ({ event, angle: "transfer" as const })),
       ...injuries.map((event) => ({ event, angle: "news" as const })),
@@ -191,10 +203,10 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       upcoming, later: history.filter((h) => h.date > e.date), chapters: chaptersBefore(target, history, arts, e.date),
     });
     let written = 0;
-    for (const [i, { event, angle }] of jobs.entries()) {
-      onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${event.title}`);
+    for (const [i, { event, angle, special }] of jobs.entries()) {
+      onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${special ? "feature on " : ""}${event.title}`);
       try {
-        const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", { save: target, event, context: ctx(event), angle, variant: 0 });
+        const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", { save: target, event, context: ctx(event), angle, variant: 0, special });
         await store.addArticle(target.id, { ...draft, eventId: event.id, publishedAt: event.date, source });
         written++;
       } catch { /* one failed story must not stop the rest */ }
@@ -265,19 +277,21 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     fixtures,
     table,
     fanFeeds,
-    async generateFanFeed(topic, moods) {
+    async writeFormAnalysis(months) {
       if (!save) throw new Error("No active save.");
-      return aiPost("/api/fans/generate", { save, context: contextFor(topic), topic, moods, count: 10 });
-    },
-    async saveFanFeed(topic, posts, source) {
-      if (!save) throw new Error("No active save.");
-      const feed = await store.addFanFeed(save.id, { eventId: topic.id, topic: topic.title, posts, source });
-      setFeeds((x) => [feed, ...x]);
-      return feed;
-    },
-    async deleteFanFeed(id) {
-      await store.deleteFanFeed(id);
-      setFeeds((x) => x.filter((f) => f.id !== id));
+      const period = buildPeriodReport(save, events, months);
+      // The analysis has no event of its own: a stand-in carries the date and title.
+      const event: SaveEvent = {
+        id: `analysis-${months}-${save.currentDate}`, saveId: save.id, type: "milestone",
+        title: `Form analysis: ${period.label}`, date: save.currentDate, players: period.players.slice(0, 3).map((p) => p.name),
+        clubs: [], importance: 2, createdAt: new Date().toISOString(),
+      };
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event, context: contextFor({ date: save.currentDate, players: event.players, clubs: [] }), angle: "analysis", period,
+      });
+      const a = await store.addArticle(save.id, { ...draft, category: "Analysis", publishedAt: save.currentDate, source });
+      setArticles((x) => [a, ...x]);
+      return a;
     },
     async articleFanFeed(article, opts) {
       if (!save) throw new Error("No active save.");

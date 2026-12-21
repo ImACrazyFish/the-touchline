@@ -264,7 +264,7 @@ export function eventInsights(save: Save, history: SaveEvent[], event: SaveEvent
     const recent = earlier.filter((e) => e.type === "injury" && e.date >= month && e.players[0] !== player);
     if (recent.length) add("injury_count", recent.length + 1, `It is ${club}'s ${nth(recent.length + 1)} injury in the past month, after ${recent.map((e) => e.players[0]).filter(Boolean).slice(-3).join(", ").replace(/, ([^,]*)$/, " and $1")}.`);
   }
-  if (event.type === "milestone") {
+  if (event.type === "milestone" || event.type === "trophy" || event.type === "relegation") {
     const season = played(save, earlier.concat()).filter((p) => p.e.date >= start);
     if (season.length >= 3) {
       const w = season.filter((p) => p.outcome === "W").length, d = season.filter((p) => p.outcome === "D").length, l = season.length - w - d;
@@ -273,7 +273,7 @@ export function eventInsights(save: Save, history: SaveEvent[], event: SaveEvent
       const best = [...season].sort((a, b) => (b.us - b.them) - (a.us - a.them) || b.us - a.us)[0];
       if (best.outcome === "W") add("season_best_win", undefined, `Their biggest win so far was ${best.us}-${best.them} against ${best.opponent} in ${monthYear(best.e.date)}.`);
       const worst = [...season].sort((a, b) => (b.them - b.us) - (a.them - a.us))[0];
-      if (worst.outcome === "L") add("season_worst_defeat", undefined, `Their heaviest defeat was ${worst.us}-${worst.them} against ${worst.opponent} in ${monthYear(worst.e.date)}.`);
+      if (worst.outcome === "L") add("season_worst_defeat", undefined, `Their heaviest defeat was ${worst.them}-${worst.us} against ${worst.opponent} in ${monthYear(worst.e.date)}.`);
       const home = season.filter((p) => p.venue === "H"), away = season.filter((p) => p.venue === "A");
       if (home.length >= 2 && away.length >= 2) add("season_venue", undefined, `At home they have won ${num(home.filter((p) => p.outcome === "W").length)} of ${num(home.length)}; away from home ${num(away.filter((p) => p.outcome === "W").length)} of ${num(away.length)}.`);
     }

@@ -1,5 +1,7 @@
 import type { Save, SaveEvent } from "../types";
 import type { StoryContext } from "../memory";
+import type { Special } from "../moments";
+import type { PeriodReport } from "../period";
 
 export type ArticleAngle = "news" | "match_report" | "transfer" | "analysis" | "opinion";
 
@@ -9,6 +11,10 @@ export interface GenerateArticleRequest {
   context: StoryContext;
   angle?: ArticleAngle;
   variant?: number; // bump to ask for a different take
+  /** A headline moment (big win, shock, title, relegation, cup win): write a feature, not a report. */
+  special?: Special;
+  /** A form analysis over the last month or three months. */
+  period?: PeriodReport;
 }
 
 const PUBLICATIONS = [
@@ -121,8 +127,24 @@ export function eventBrief(event: SaveEvent): string[] {
   return lines;
 }
 
-export function buildUserPrompt({ save, event, context, angle, variant }: GenerateArticleRequest): string {
+const SPECIAL_NOTE: Record<Special["kind"], string> = {
+  big_win: "A FEATURE ON A BIG WIN, published alongside the match report: not a second match report. Open with what the scale of the win says about this team, then the evidence (numbers, the players who were outstanding, how it compares with the rest of the season), then what it means for the season.",
+  upset: "A FEATURE ON A SHOCK RESULT, published alongside the match report. Open with the size of the upset (the gap in the table is in the brief), then how the underdog did it, the hero, the reaction, and whether it can be a turning point.",
+  title: "A CHAMPIONS FEATURE: the club has won the league. Celebratory but grounded: the record, the decisive spells, the players who made it happen, the manager's work, and the place of this title in the club's story. Use the season record and storylines in the brief.",
+  relegation: "A RELEGATION FEATURE: the club has gone down. Sober and analytical: the record, where it went wrong, the players and decisions that defined it, and the questions for next season. No mockery.",
+  cup_win: "A CUP-WIN FEATURE: the club has won a cup final. The final itself (score and scorers are in the brief), the road to the final from earlier results, the heroes, and what the trophy means.",
+};
+
+export function buildUserPrompt({ save, event, context, angle, variant, special, period }: GenerateArticleRequest): string {
+  if (period) {
+    const lines = [...saveBrief(save, context, period.to), "", "FORM ANALYSIS BRIEF (verified numbers):", ...period.lines.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
+    lines.push(`ANGLE: an analysis piece on ${save.clubName}'s ${period.label}. Open with a clear verdict (improving, stalling, in crisis, flying), then prove it: the record and points per game, the comparison with the period before, who has carried the team and who has dipped, squad changes and injuries, and the league position. End with what has to change or continue. Category: Analysis.`);
+    lines.push(`Suggested publications: ${PUBLICATIONS.join(", ")}.`);
+    if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a different headline and argument.`);
+    return lines.join("\n");
+  }
   const lines: string[] = [...saveBrief(save, context, event.date), "", ...eventBrief(event), "", ...historyBrief(context), ""];
+  if (special) lines.push(`SPECIAL: ${special.note}`, `WRITE ${SPECIAL_NOTE[special.kind]} Category: Feature.`, "");
   lines.push(`ANGLE: ${ANGLE_NOTE[angle ?? (event.match ? "match_report" : event.transfer ? "transfer" : "news")]}. Suggested publications: ${PUBLICATIONS.join(", ")}.`);
   if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a clearly different headline, structure and angle from a standard write-up.`);
   return lines.join("\n");

@@ -110,7 +110,7 @@ export function buildStoryContext(save: Save, rawHistory: SaveEvent[], incoming:
   if (chapter) storylines.push(`Previously in the documentary (${chapter.label}): "${chapter.title}". ${chapter.logline}`);
   const form = recentForm(save, history);
   const streak = currentStreak(save, history);
-  if (streak) storylines.push(`${save.clubName} are ${streak}.`);
+  if (streak) storylines.push(`${save.clubName} ${/^\d/.test(streak) ? "have" : "are"} ${streak}.`);
 
   for (const rival of save.rivals) {
     const last = byDateDesc(history).find((e) => e.type === "match_result" && e.clubs.includes(rival));
