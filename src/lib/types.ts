@@ -31,6 +31,8 @@ export interface Save {
   wageBudget: number; // per week, euros
   leaguePosition: number;
   leagueSize: number;
+  /** FM's rivalry levels for the rivals list, from the .fm import (strongest first). */
+  rivalDetails?: { name: string; level: number; intensity: number }[];
   leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
   competitions?: SaveCompetition[]; // every competition of the current season, from the .fm import
   importedFrom?: { game: string; build: string; importedAt: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
@@ -59,7 +61,8 @@ export type EventType =
   | "player_unhappy"
   | "milestone"
   | "appointment"
-  | "press_conference";
+  | "press_conference"
+  | "documentary"; // a written documentary chapter or rivalry feature; anchors its article
 
 export interface MatchDetails {
   homeTeam: string;

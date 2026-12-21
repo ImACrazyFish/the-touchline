@@ -10,6 +10,8 @@ import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
 import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
+import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
+import { rivalryFacts, rivalryReport } from "@/lib/rivalry";
 import { buildYearReview, reviewEventFor, reviewEventInput, seasonLabel, seasonsDueForReview } from "@/lib/review/year-review";
 import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
 import { useToast } from "./toast";
@@ -45,6 +47,10 @@ interface TouchlineState {
   ): Promise<{ save: Save; added: number; fixtures: number; stories: number; review?: string }>;
   /** Write (or rewrite) the Year in Review for the season that starts in `year`. */
   writeYearReview(year: number, onProgress?: (text: string) => void): Promise<SaveEvent>;
+  /** Write (or rewrite) a documentary chapter. Returns the chapter's article. */
+  writeChapter(plan: ChapterPlan, variant?: number): Promise<Article>;
+  /** Write a long read on one rivalry, filed in the newsroom. */
+  writeRivalryFeature(rival: string): Promise<Article>;
   updateSave(patch: Partial<SaveInput>): Promise<void>;
   deleteSave(id: string): Promise<void>;
   addEvent(input: SaveEventInput): Promise<SaveEvent>;
@@ -147,10 +153,17 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     return data as T;
   }, [session]);
 
+  /** Written documentary chapters dated up to `date`, oldest first: the save's long-term memory. */
+  const chaptersBefore = (target: Save, history: SaveEvent[], arts: Article[], date: string) =>
+    previousChapters(chapterPlans(target, history), history, arts, date).filter((c) => {
+      const ev = history.find((e) => e.type === "documentary" && e.title.endsWith(c.label));
+      return !ev || ev.date <= date;
+    });
+
   const contextFor = (incoming: Partial<SaveEvent>) => {
     const date = incoming.date ?? save!.currentDate;
     return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming, {
-      upcoming: fixtures, later: events.filter((e) => e.date > date),
+      upcoming: fixtures, later: events.filter((e) => e.date > date), chapters: chaptersBefore(save!, events, articles, date),
     });
   };
 
@@ -173,8 +186,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       ...roundUp.map((event) => ({ event, angle: "analysis" as const })),
     ];
     // A match counts towards its own form and streak ("now unbeaten in five").
+    const arts = await store.listArticles(target.id);
     const ctx = (e: SaveEvent) => buildStoryContext(target, history.filter((h) => (h.id !== e.id || e.type === "match_result") && h.date <= e.date), e, {
-      upcoming, later: history.filter((h) => h.date > e.date),
+      upcoming, later: history.filter((h) => h.date > e.date), chapters: chaptersBefore(target, history, arts, e.date),
     });
     let written = 0;
     for (const [i, { event, angle }] of jobs.entries()) {
@@ -336,6 +350,45 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       setActiveId(target.id);
       await loadSaveData(target.id);
       return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
+    },
+    async writeChapter(plan, variant = 0) {
+      if (!save) throw new Error("No active save.");
+      const history = await store.listEvents(save.id);
+      const arts = await store.listArticles(save.id);
+      // A rewrite replaces the earlier version, so each chapter has one telling.
+      const old = chapterEventFor(history, plan.key);
+      if (old) {
+        await Promise.all(arts.filter((a) => a.eventId === old.id).map((a) => store.deleteArticle(a.id)));
+        await store.deleteEvent(old.id);
+      }
+      const facts = chapterFacts(save, plan, history);
+      const previous = previousChapters(chapterPlans(save, history), history, arts, plan.from);
+      const date = plan.complete ? plan.to : save.currentDate;
+      const context = buildStoryContext(save, history.filter((e) => e.date <= date), { date, players: plan.scorers.map((s) => s.name), clubs: [] }, { chapters: previous });
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/documentary/write", {
+        kind: "chapter", save, chapter: { ...plan, events: [] }, facts, previous, context, variant,
+      });
+      const ev = await store.addEvent(save.id, chapterEventInput(save, plan));
+      const a = await store.addArticle(save.id, { ...draft, eventId: ev.id, publishedAt: ev.date, source });
+      await loadSaveData(save.id);
+      return a;
+    },
+    async writeRivalryFeature(rival) {
+      if (!save) throw new Error("No active save.");
+      const report = rivalryReport(save, events, rival);
+      const facts = rivalryFacts(save, report);
+      const context = contextFor({ date: save.currentDate, players: [], clubs: [rival] });
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/documentary/write", {
+        kind: "rivalry", save, report: { ...report, meetings: report.meetings.slice(-12), moments: report.moments.slice(0, 15) }, facts, context,
+      });
+      const ev = await store.addEvent(save.id, {
+        type: "documentary", title: `Rivalry feature: ${save.clubName} v ${rival}`, description: facts[0], date: save.currentDate,
+        players: [], clubs: [rival], importance: 1, externalKey: `rivalry:${rival}:${save.currentDate}:${Date.now()}`,
+      });
+      const a = await store.addArticle(save.id, { ...draft, eventId: ev.id, publishedAt: ev.date, source });
+      setEvents((x) => [ev, ...x]);
+      setArticles((x) => [a, ...x]);
+      return a;
     },
     async writeYearReview(year, onProgress) {
       if (!save) throw new Error("No active save.");
