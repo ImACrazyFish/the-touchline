@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
+import { canRememberFiles, pickSaveFile, rememberFile } from "@/lib/fm-import/file-handle";
 import { competitionsIn, saveInputFrom, type CompetitionNames } from "@/lib/fm-import/map";
+import { knownNames, rememberNames } from "@/lib/fm-import/names";
 import { readFmSave } from "@/lib/fm-import/read-save";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import type { SaveInput } from "@/lib/types";
@@ -28,6 +30,21 @@ export default function ImportSavePage() {
   const [names, setNames] = useState<CompetitionNames>({});
   const [target, setTarget] = useState<string>("new");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [autoWrite, setAutoWrite] = useState(true);
+  const handle = useRef<unknown>(null);
+
+  async function choose() {
+    if (!canRememberFiles()) return input.current?.click();
+    try {
+      const picked = await pickSaveFile();
+      if (!picked) return;
+      handle.current = picked.handle;
+      read(picked.file);
+    } catch {
+      input.current?.click();
+    }
+  }
 
   async function read(file: File | undefined) {
     if (!file) return;
@@ -37,7 +54,7 @@ export default function ImportSavePage() {
       const s = await readFmSave(file, setStage);
       if (!s.club) throw new Error("This save has no club under your management right now, so there is nothing to import. Load a save where you have a job.");
       setSummary(s);
-      setNames({});
+      setNames(knownNames(s).competitions);
       const match = saves.find((x) => !x.isDemo && x.clubName === s.club!.name);
       setTarget(match?.id ?? "new");
     } catch (err) {
@@ -51,7 +68,8 @@ export default function ImportSavePage() {
   const initial = useMemo<SaveInput | null>(() => {
     if (!summary) return null;
     const s = saveInputFrom(summary, EMPTY_SAVE);
-    return { ...s, clubShort: shortFor(s.clubName), clubColors: colorsFor(s.clubName) };
+    const known = knownNames(summary);
+    return { ...s, country: known.country ?? "", league: known.league ?? "", clubShort: shortFor(s.clubName), clubColors: colorsFor(s.clubName) };
   }, [summary]);
   const targetSave = saves.find((s) => s.id === target);
 
@@ -59,15 +77,19 @@ export default function ImportSavePage() {
     if (!summary) return;
     setBusy(true);
     try {
-      const res = await importFmSave(summary, inputForSave, names, into);
+      rememberNames(summary, inputForSave, names);
+      const res = await importFmSave(summary, inputForSave, names, { intoSaveId: into, autoWrite, onProgress: setProgress });
+      await rememberFile(res.save.id, handle.current);
+      const stories = res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : "";
       toast("success", into
-        ? `${res.save.name} is up to date: ${res.added} new ${res.added === 1 ? "event" : "events"}, ${res.fixtures} upcoming fixtures.`
-        : `${res.save.clubName} imported with ${res.added} events and ${res.fixtures} upcoming fixtures.`);
-      router.push("/");
+        ? `${res.save.name} is up to date: ${res.added} new ${res.added === 1 ? "event" : "events"}.${stories}`
+        : `${res.save.clubName} imported with ${res.added} events and ${res.fixtures} upcoming fixtures.${stories}`);
+      router.push(res.stories ? "/newsroom" : "/");
     } catch (err) {
       toast("error", (err as Error).message);
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -87,7 +109,7 @@ export default function ImportSavePage() {
         <div
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); read(e.dataTransfer.files[0]); }}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); handle.current = null; read(e.dataTransfer.files[0]); }}
           className={`flex flex-col items-center gap-4 px-6 py-12 text-center transition-colors ${dragging ? "bg-pitch-500/10" : ""}`}
         >
           {stage ? <Loader2 className="size-8 animate-spin text-pitch-300" /> : <FileUp className="size-8 text-pitch-300" />}
@@ -99,8 +121,8 @@ export default function ImportSavePage() {
                 : "Saves live in Documents › Sports Interactive › Football Manager 27 (or 26) › games."}
             </p>
           </div>
-          <input ref={input} type="file" accept=".fm" className="hidden" onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} />
-          <Button variant="secondary" disabled={!!stage} icon={<HardDrive className="size-4" />} onClick={() => input.current?.click()}>Choose a save file</Button>
+          <input ref={input} type="file" accept=".fm" className="hidden" onChange={(e) => { handle.current = null; read(e.target.files?.[0]); e.target.value = ""; }} />
+          <Button variant="secondary" disabled={!!stage || busy} icon={<HardDrive className="size-4" />} onClick={choose}>Choose a save file</Button>
           <p className="flex items-center gap-1.5 text-xs text-mist"><ShieldCheck className="size-3.5" /> Your save is read in this browser and never uploaded.</p>
           {error && <p className="max-w-xl text-sm text-loss">{error}</p>}
         </div>
@@ -135,7 +157,7 @@ export default function ImportSavePage() {
           {comps.some((c) => !c.isLeague) && (
             <Panel>
               <PanelHeader kicker="Competitions" title="Name your competitions" />
-              <p className="px-5 pt-4 text-sm text-fog">FM saves don&apos;t store competition names. League matches use the league name you set below. Name the others so match reports get them right, or leave them as &ldquo;Cup&rdquo;.</p>
+              <p className="px-5 pt-4 text-sm text-fog">FM saves don&apos;t store competition names. League matches use the league name you set below. Name the others once and every later import remembers them.</p>
               <ul className="grid gap-3 p-5 sm:grid-cols-2">
                 {comps.filter((c) => !c.isLeague).map((c) => (
                   <li key={c.id}>
@@ -147,6 +169,18 @@ export default function ImportSavePage() {
               </ul>
             </Panel>
           )}
+
+          {progress && (
+            <Panel className="flex items-center gap-3 px-5 py-4">
+              <Loader2 className="size-5 animate-spin text-pitch-300" />
+              <p className="text-sm text-chalk">{progress}</p>
+            </Panel>
+          )}
+
+          <label className="flex items-start gap-3 text-sm text-chalk">
+            <input type="checkbox" checked={autoWrite} onChange={(e) => setAutoWrite(e.target.checked)} className="mt-0.5 size-4 accent-pitch-500" />
+            <span>Write the news automatically<span className="block text-xs text-fog">Match reports for the newest results, transfer and injury stories, a season round-up and fan reactions to your latest match.</span></span>
+          </label>
 
           <Panel>
             <PanelHeader kicker="Destination" title="Where should it go?" />
@@ -173,7 +207,7 @@ export default function ImportSavePage() {
 
           {target === "new" && (
             <section className="space-y-3">
-              <p className="kicker">Check the details. Country, league name and style aren&apos;t in the save file.</p>
+              <p className="kicker">Check the details. FM saves don&apos;t store country or league names; what you type here is remembered for next time.</p>
               <SaveForm key={summary.saveName + summary.gameDate} initial={initial} submitLabel={busy ? "Importing…" : "Import save"} onSubmit={(s) => run(s)} />
             </section>
           )}

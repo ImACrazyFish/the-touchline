@@ -42,7 +42,10 @@ interface TouchlineState {
   selectSave(id: string): void;
   createSave(input: SaveInput): Promise<Save>;
   /** Create a save from a .fm file, or bring an existing save up to date with a newer copy of it. */
-  importFmSave(summary: FmSaveSummary, input: SaveInput, names: CompetitionNames, intoSaveId?: string): Promise<{ save: Save; added: number; fixtures: number }>;
+  importFmSave(
+    summary: FmSaveSummary, input: SaveInput, names: CompetitionNames,
+    opts?: { intoSaveId?: string; autoWrite?: boolean; onProgress?: (text: string) => void },
+  ): Promise<{ save: Save; added: number; fixtures: number; stories: number }>;
   updateSave(patch: Partial<SaveInput>): Promise<void>;
   deleteSave(id: string): Promise<void>;
   addEvent(input: SaveEventInput): Promise<SaveEvent>;
@@ -152,6 +155,50 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming);
   };
 
+  /**
+   * The automatic newsroom: after an import, write match reports for the newest results, stories
+   * for transfers, injuries and bids, a season round-up, and fan reactions to the latest match.
+   */
+  const writeNewsroom = async (target: Save, history: SaveEvent[], created: SaveEvent[], onProgress?: (t: string) => void) => {
+    const newest = (list: SaveEvent[], n: number) => [...list].sort((a, b) => b.date.localeCompare(a.date)).slice(0, n);
+    const matches = newest(created.filter((e) => e.type === "match_result"), 5);
+    const moves = newest(created.filter((e) => e.type === "signing" || e.type === "sale"), 4);
+    const injuries = newest(created.filter((e) => e.type === "injury" && e.importance >= 2), 2);
+    const rumours = newest(created.filter((e) => e.type === "transfer_rumour"), 3);
+    const roundUp = newest(created.filter((e) => e.type === "milestone" && e.externalKey?.startsWith("fm:snapshot")), 1);
+    const jobs: { event: SaveEvent; angle: ArticleAngle }[] = [
+      ...matches.map((event) => ({ event, angle: "match_report" as const })),
+      ...moves.map((event) => ({ event, angle: "transfer" as const })),
+      ...rumours.map((event) => ({ event, angle: "transfer" as const })),
+      ...injuries.map((event) => ({ event, angle: "news" as const })),
+      ...roundUp.map((event) => ({ event, angle: "analysis" as const })),
+    ];
+    // A match counts towards its own form and streak ("now unbeaten in five").
+    const ctx = (e: SaveEvent) => buildStoryContext(target, history.filter((h) => (h.id !== e.id || e.type === "match_result") && h.date <= e.date), e);
+    let written = 0;
+    for (const [i, { event, angle }] of jobs.entries()) {
+      onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${event.title}`);
+      try {
+        const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", { save: target, event, context: ctx(event), angle, variant: 0 });
+        await store.addArticle(target.id, { ...draft, eventId: event.id, publishedAt: event.date, source });
+        written++;
+      } catch { /* one failed story must not stop the rest */ }
+    }
+    const latest = matches[0];
+    if (latest?.match) {
+      onProgress?.("Gathering fan reactions to the latest match");
+      const m = latest.match;
+      const home = m.homeTeam === target.clubName;
+      const diff = (home ? m.homeScore - m.awayScore : m.awayScore - m.homeScore);
+      const moods: FanMood[] = diff > 0 ? ["Happy", "Optimistic", "Sarcastic"] : diff < 0 ? ["Angry", "Worried", "Sarcastic"] : ["Worried", "Sarcastic", "Optimistic"];
+      try {
+        const { posts, source } = await aiPost<{ posts: FanPost[]; source: "ai" | "demo" }>("/api/fans/generate", { save: target, context: ctx(latest), topic: latest, moods, count: 10 });
+        await store.addFanFeed(target.id, { eventId: latest.id, topic: latest.title, posts, source });
+      } catch { /* fans can wait */ }
+    }
+    return written;
+  };
+
   const value: TouchlineState = {
     ready: ready || needsAuth,
     mode: store.mode,
@@ -230,15 +277,18 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       selectSave(s.id);
       return s;
     },
-    async importFmSave(summary, input, names, intoSaveId) {
+    async importFmSave(summary, input, names, opts = {}) {
+      const { intoSaveId, autoWrite = true, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
       const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString() };
       let target: Save;
       let fresh = plan.events;
+      onProgress?.("Saving your career");
       if (intoSaveId) {
         target = await store.updateSave(intoSaveId, {
           currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
           leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom,
+          ...(input.wageBudget ? { wageBudget: input.wageBudget } : {}),
         });
         const known = new Set((await store.listEvents(intoSaveId)).map((e) => e.externalKey).filter(Boolean));
         fresh = plan.events.filter((e) => !e.externalKey || !known.has(e.externalKey));
@@ -247,10 +297,17 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         target = await store.createSave({ ...input, leagueTable: plan.table, importedFrom });
         setSaves((x) => [target, ...x]);
       }
-      await store.addEvents(target.id, fresh);
+      const created = await store.addEvents(target.id, fresh);
       await store.replaceFixtures(target.id, plan.fixtures);
-      selectSave(target.id);
-      return { save: target, added: fresh.length, fixtures: plan.fixtures.length };
+      let stories = 0;
+      if (autoWrite && created.length) {
+        const history = await store.listEvents(target.id);
+        stories = await writeNewsroom(target, history, created, onProgress);
+      }
+      window.localStorage.setItem(ACTIVE_KEY, target.id);
+      setActiveId(target.id);
+      await loadSaveData(target.id);
+      return { save: target, added: created.length, fixtures: plan.fixtures.length, stories };
     },
     async updateSave(patch) {
       if (!save) return;

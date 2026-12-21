@@ -1,4 +1,4 @@
-import type { ClubReputation, Fixture, LeagueRow, SaveEventInput, SaveInput } from "../types";
+import type { ClubReputation, Fixture, LeagueRow, MatchDetails, SaveEventInput, SaveInput } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
 
 // Turns what the .fm reader found into THE TOUCHLINE's own save, events, fixtures and table.
@@ -105,6 +105,7 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     currentDate: s.gameDate ?? base.currentDate,
     reputation: reputationFor(club?.reputation ?? null),
     leaguePosition: us?.position ?? club?.lastLeaguePosition ?? base.leaguePosition,
+    wageBudget: club?.wageBill ? Math.max(1000, Math.round(club.wageBill / 1000) * 1000) : base.wageBudget,
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
 }
@@ -148,18 +149,23 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
       save.rivals.includes(opp) || f.round === "final" ? 3
       : f.round === "semi_final" || f.round === "quarter_final" || Math.abs(us - them) >= 4 ? 2
       : 1;
+    const details = matchDetails(f, rename);
+    const ourSide = f.atHome ? "home" : "away";
+    const ourStandouts = (details.ratings ?? []).filter((p) => p.side === ourSide && (p.goals || p.assists || p.name === details.playerOfTheMatch));
     events.push({
       type: "match_result",
       title: `${verb} ${opp} ${us}-${them}${f.atHome ? "" : " (away)"}`,
       description: [round && !isLeague ? `${competition} ${round}.` : null, f.stadium ? `Played at ${f.stadium}.` : null].filter(Boolean).join(" ") || undefined,
       date: f.date,
-      players: [],
+      players: Array.from(new Set(ourStandouts.map((p) => p.name))),
       clubs: [opp],
       importance,
       externalKey: `fm:match:${f.date}:${f.home}:${f.away}`,
-      match: { homeTeam: home, awayTeam: away, homeScore: f.homeGoals, awayScore: f.awayGoals, competition },
+      match: { homeTeam: home, awayTeam: away, homeScore: f.homeGoals, awayScore: f.awayGoals, competition, ...details },
     });
   }
+
+  events.push(...transferEvents(s, save), ...injuryEvents(s), ...rumourEvents(s, save));
 
   const fixtures: NewFixture[] = s.fixtures
     .filter((f) => !f.played && f.date && (!s.gameDate || f.date >= s.gameDate))
@@ -178,6 +184,90 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
   const snapshot = snapshotEvent(s, save, table);
   if (snapshot) events.push(snapshot);
   return { events, fixtures, table };
+}
+
+/** Scorers, ratings, player of the match and team stats, when the save still holds the match. */
+function matchDetails(f: FmFixture, rename: (c: string) => string): Partial<MatchDetails> {
+  const players = (f.players ?? []).filter((p) => p.minutes > 0);
+  const out: Partial<MatchDetails> = {};
+  if (f.kickOff) out.kickOff = f.kickOff;
+  if (players.length) {
+    out.ratings = players.map((p) => ({ name: p.name, side: p.side, rating: p.rating, minutes: p.minutes, goals: p.goals, assists: p.assists, on: p.on, off: p.off }));
+    const best = players.find((p) => p.rating !== null);
+    if (best) out.playerOfTheMatch = best.name;
+    const teamName = (side: "home" | "away") => rename(side === "home" ? f.home : f.away);
+    out.scorers = players.filter((p) => p.goals > 0).map((p) => `${p.name}${p.goals > 1 ? ` (${p.goals})` : ""}${p.side === (f.atHome ? "away" : "home") ? ` for ${teamName(p.side)}` : ""}`);
+    const subs = players.filter((p) => p.on !== null && p.on !== undefined).map((p) => `${p.name} came on after ${p.on} minutes`);
+    const assists = players.filter((p) => p.assists > 0).map((p) => `${p.name}${p.assists > 1 ? ` (${p.assists})` : ""}`);
+    const key = [assists.length ? `Assists: ${assists.join(", ")}.` : null, subs.length ? `Substitutes: ${subs.slice(0, 6).join("; ")}.` : null].filter(Boolean);
+    if (key.length) out.keyEvents = key.join(" ");
+  }
+  if (f.teamStats?.home && f.teamStats.away) out.stats = { home: f.teamStats.home, away: f.teamStats.away };
+  return out;
+}
+
+const fmtValue = (n: number | null) => (n ? (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}m` : `${Math.round(n / 1000)}k`) : null);
+
+function transferEvents(s: FmSaveSummary, save: SaveInput): SaveEventInput[] {
+  return s.transfers.filter((t) => t.date).map((t) => {
+    const incoming = t.kind === "in" || t.kind === "loan_in";
+    const loan = t.kind === "loan_in" || t.kind === "loan_out";
+    const value = fmtValue(t.value);
+    return {
+      type: incoming ? "signing" : "sale",
+      title: incoming ? `${loan ? "Loaned" : "Signed"} ${t.player} from ${t.club}` : `${t.player} ${loan ? "loaned" : "sold"} to ${t.club}`,
+      description: [
+        loan ? "A loan deal." : "Fee undisclosed.",
+        value ? `His estimated market value is ${value}.` : null,
+        t.ability ? (incoming ? "Arrives as a first-team option." : null) : null,
+      ].filter(Boolean).join(" "),
+      date: t.date!,
+      players: [t.player],
+      clubs: [t.club],
+      importance: (t.ability ?? 0) >= 130 || (t.value ?? 0) >= 5_000_000 ? 3 : 2,
+      externalKey: `fm:transfer:${t.kind}:${t.player}:${t.date}`,
+      transfer: {
+        player: t.player, age: t.age ?? undefined, position: t.position ?? undefined,
+        fromClub: incoming ? t.club : save.clubName, toClub: incoming ? save.clubName : t.club,
+        contract: loan ? "Loan" : undefined, status: "Completed",
+      },
+    };
+  });
+}
+
+const SEVERITY: Record<string, string> = { slight: "a slight", minor: "a minor", moderate: "a moderate", major: "a serious", serious: "a serious" };
+
+function injuryEvents(s: FmSaveSummary): SaveEventInput[] {
+  if (!s.gameDate) return [];
+  const since = new Date(Date.parse(s.gameDate) - 45 * 86_400_000).toISOString().slice(0, 10);
+  return s.injuries.filter((i) => i.date >= since && i.severity !== "slight").map((i) => ({
+    type: "injury" as const,
+    title: `${i.player} injured${i.cause === "in_training" ? " in training" : i.cause === "in_match" ? " during a match" : ""}`,
+    description: `${i.player} has ${SEVERITY[i.severity ?? ""] ?? "an"} injury${i.type ? ` (${i.type})` : ""}.`,
+    date: i.date,
+    players: [i.player],
+    clubs: [],
+    importance: i.severity === "major" || i.severity === "serious" ? 2 : 1,
+    externalKey: `fm:injury:${i.player}:${i.date}`,
+  }));
+}
+
+function rumourEvents(s: FmSaveSummary, save: SaveInput): SaveEventInput[] {
+  return s.offers.filter((o) => o.date).map((o) => {
+    const buyer = o.incoming ? save.clubName : o.buyer ?? "A rival club";
+    const seller = o.incoming ? o.seller ?? "his club" : save.clubName;
+    const status = o.stage === "contract" ? "Negotiating" : "Bid";
+    return {
+      type: "transfer_rumour" as const,
+      title: `${o.player}: ${status === "Bid" ? "bid" : "talks"} (${seller} to ${buyer})`,
+      date: o.date!,
+      players: [o.player],
+      clubs: [o.incoming ? seller : buyer].filter((c) => c !== save.clubName),
+      importance: 2 as const,
+      externalKey: `fm:offer:${o.player}:${o.buyer}:${o.date}`,
+      transfer: { player: o.player, fromClub: seller, toClub: buyer, fee: o.fee || undefined, status },
+    };
+  });
 }
 
 /** One "season so far" event so journalists know the squad's form, scorers and standing. */

@@ -77,6 +77,9 @@ def _fixtures(save: Any, club_uid: int, team_ids: set[int]) -> list[dict[str, An
         elif ours_slot not in (0, None):
             continue
         out.append({
+            "homeTeamId": f.home_team_id,
+            "awayTeamId": f.away_team_id,
+            "kickOff": None if f.kick_off_time is None else f.kick_off_time.strftime("%H:%M"),
             "date": _iso(f.date),
             "competitionId": f.competition_id,
             "competitionName": f.competition_name,
@@ -95,17 +98,23 @@ def _fixtures(save: Any, club_uid: int, team_ids: set[int]) -> list[dict[str, An
     return out
 
 
-def _table(save: Any, club_uid: int) -> dict[str, Any] | None:
+def _table(save: Any, club_uid: int, fixtures: list[dict[str, Any]]) -> dict[str, Any] | None:
+    # A club can sit in several tables (a Champions League league phase, cup groups). The domestic
+    # league is the one where it plays the most matches; size breaks ties.
+    played_in: dict[Any, int] = {}
+    for f in fixtures:
+        played_in[f["competitionId"]] = played_in.get(f["competitionId"], 0) + 1
     best = None
     for table in save.league_tables():
         rows = table.rows
         if not any(r.club_uid == club_uid and r.team_slot in (0, None) for r in rows):
             continue
-        # A club can sit in more than one table (league phase, groups); the biggest is the league.
-        if best is None or len(rows) > len(best.rows):
-            best = table
+        key = (played_in.get(table.competition_id, 0), len(rows))
+        if best is None or key > best[0]:
+            best = (key, table)
     if best is None:
         return None
+    best = best[1]
     return {
         "competitionId": best.competition_id,
         "competitionName": best.competition_name,
@@ -164,6 +173,144 @@ def _stats(save: Any, club_uid: int) -> list[dict[str, Any]]:
     return rows
 
 
+def _match_details(save: Any, fixtures: list[dict[str, Any]]) -> None:
+    """Adds player ratings, goals, assists and team stats to each played fixture the save still has."""
+    wanted = {(f["date"], f["competitionId"]) for f in fixtures if f["played"]}
+    by_match: dict[tuple, list] = {}
+    for r in save.player_match_stats():
+        if not r.has_stats or not r.minutes:
+            continue
+        key = (_iso(r.date), r.competition_id)
+        if key in wanted:
+            by_match.setdefault(key, []).append(r)
+    team: dict[tuple, dict] = {}
+    for t in save.team_match_stats():
+        key = (_iso(t.date), t.competition_id, t.home_team_id, t.away_team_id)
+        team.setdefault(key, {})["home" if t.is_home else "away"] = {
+            "shots": t.shots, "onTarget": t.shots_on_target, "xg": round(t.expected_goals, 2),
+            "possession": t.possession_percent, "corners": t.corners, "fouls": t.fouls_made,
+            "yellow": t.yellow_cards, "red": t.red_cards, "clearCut": t.clear_cut_chances,
+            "woodwork": t.woodwork, "passes": t.passes_attempted, "passesCompleted": t.passes_completed,
+        }
+    for f in fixtures:
+        if not f["played"]:
+            continue
+        players = []
+        for r in by_match.get((f["date"], f["competitionId"]), []):
+            # A player's record names the team he played against.
+            if r.opponent_team_id == f["awayTeamId"]:
+                side = "home"
+            elif r.opponent_team_id == f["homeTeamId"]:
+                side = "away"
+            else:
+                continue
+            players.append({
+                "name": r.player_name or "Unknown", "side": side, "rating": r.rating, "minutes": r.minutes,
+                "goals": r.goals or 0, "assists": r.assists or 0,
+                "on": r.entered_at_minute, "off": r.left_at_minute,
+            })
+        players.sort(key=lambda p: -(p["rating"] or 0))
+        f["players"] = players
+        f["teamStats"] = team.get((f["date"], f["competitionId"], f["homeTeamId"], f["awayTeamId"]))
+
+
+def _transfers(save: Any, club_uid: int, game_date: date | None) -> list[dict[str, Any]]:
+    """Moves in and out of the club over the last year, from contracts and season statistics."""
+    players = {p.uid: p for p in save.players()}
+    clubs_of: dict[int, list[tuple[int, int | None, str | None]]] = {}
+    # (season order, club uid, club name). Current-season rows rank above archived seasons.
+    for h in save.player_season_history():
+        clubs_of.setdefault(h.player_uid, []).append((h.season_year, h.club_uid, h.club_name))
+    for st in save.player_season_stats():
+        clubs_of.setdefault(st.player_uid, []).append((9999, st.club_uid, st.club_name))
+    cutoff = None if game_date is None else date(game_date.year - 1, game_date.month, min(game_date.day, 28))
+    out = []
+    for uid, p in players.items():
+        seen = sorted(clubs_of.get(uid, []), key=lambda x: -x[0])
+        c = p.contract
+        if p.club_uid == club_uid:
+            if p.on_loan:
+                start = p.loan_start
+                frm = p.loan_parent_club_name
+                kind = "loan_in"
+            else:
+                entry = next((e for e in (c.chain if c else ()) if e.club_uid == club_uid and e.start), None)
+                start = p.club_join_date or (entry.start if entry else None)
+                frm = next((name for _, cu, name in seen if cu not in (None, club_uid)), None)
+                kind = "in"
+            if not frm or start is None or (cutoff and start < cutoff):
+                continue
+        else:
+            if not any(cu == club_uid for _, cu, _n in seen) or p.club_uid is None:
+                continue
+            # Only players whose most recent club before the current one was us.
+            previous = next((cu for _, cu, _n in seen if cu != p.club_uid), None)
+            if previous != club_uid:
+                continue
+            entry = next((e for e in (c.chain if c else ()) if e.club_uid == p.club_uid and e.start), None)
+            start = p.loan_start if p.on_loan else (p.club_join_date or (entry.start if entry else None))
+            if start is None or (cutoff and start < cutoff):
+                continue
+            frm = p.club_name
+            kind = "loan_out" if p.on_loan else "out"
+        out.append({
+            "kind": kind, "player": p.name or "Unknown", "age": p.age,
+            "position": p.natural_positions[0] if p.natural_positions else None,
+            "club": frm, "date": _iso(start), "value": p.transfer_value,
+            "ability": p.ability.current if p.ability else None,
+        })
+    out.sort(key=lambda t: t["date"] or "")
+    return out
+
+
+def _offers(save: Any, club_uid: int) -> list[dict[str, Any]]:
+    out = []
+    try:
+        offers = save.transfer_offers()
+    except fmsave.UnsupportedGameError:
+        return out  # FM26 saves keep no readable bids
+    for o in offers:
+        if club_uid not in (o.buyer_club_uid, o.seller_club_uid):
+            continue
+        out.append({
+            "player": o.player_name or "Unknown", "buyer": o.buyer_club_name, "seller": o.seller_club_name,
+            "fee": o.fee, "date": _iso(o.submitted_on), "stage": _label(o.status),
+            "incoming": o.buyer_club_uid == club_uid,
+        })
+    return out
+
+
+def _injuries(save: Any, club_uid: int) -> list[dict[str, Any]]:
+    out = []
+    for i in save.injuries():
+        if i.club_uid != club_uid or i.team_slot not in (0, None) or i.date is None:
+            continue
+        out.append({
+            "player": i.player_name or "Unknown", "date": _iso(i.date), "type": i.type_name,
+            "severity": _label(i.severity), "cause": _label(i.cause),
+        })
+    out.sort(key=lambda r: r["date"])
+    return out
+
+
+def _names(save: Any, record: Any, table: dict[str, Any] | None) -> dict[str, Any]:
+    """Database ids the app uses to remember the names a save doesn't store."""
+    nations = {n.nation_id: n.database_id for n in save.nations()}
+    comps = {c.id: c.database_id for c in save.competitions()}
+    return {
+        "nationDbId": None if record is None or record.nation_id is None else nations.get(record.nation_id),
+        "competitionDbIds": {str(k): v for k, v in comps.items() if v is not None},
+    }
+
+
+def _wage_bill(save: Any, club_uid: int) -> int | None:
+    total = 0
+    for p in save.players():
+        if p.club_uid == club_uid and p.contract and p.contract.wage and p.team_slot in (0, None):
+            total += p.contract.wage
+    return total or None
+
+
 def summarise(path: str) -> str:
     c = _Collector()
     save = fmsave.open(path)
@@ -183,6 +330,10 @@ def summarise(path: str) -> str:
             "table": None,
             "squad": [],
             "stats": [],
+            "transfers": [],
+            "offers": [],
+            "injuries": [],
+            "names": {"nationDbId": None, "competitionDbIds": {}},
             "warnings": c.warnings,
         }
         if club is None:
@@ -199,7 +350,14 @@ def summarise(path: str) -> str:
         }
         team_ids = c.run("teams", lambda: _first_team_ids(save, uid), set())
         result["fixtures"] = c.run("fixtures", lambda: _fixtures(save, uid, team_ids), [])
-        result["table"] = c.run("league table", lambda: _table(save, uid), None)
+        recent = [f for f in result["fixtures"] if not info.game_date or f["date"] is None or f["date"] >= _iso(date(info.game_date.year - 1, info.game_date.month, min(info.game_date.day, 28)))]
+        result["table"] = c.run("league table", lambda: _table(save, uid, recent), None)
+        c.run("match details", lambda: _match_details(save, result["fixtures"]), None)
+        result["transfers"] = c.run("transfers", lambda: _transfers(save, uid, info.game_date), [])
+        result["offers"] = c.run("transfer offers", lambda: _offers(save, uid), [])
+        result["injuries"] = c.run("injuries", lambda: _injuries(save, uid), [])
+        result["names"] = c.run("names", lambda: _names(save, record, result["table"]), {"nationDbId": None, "competitionDbIds": {}})
+        result["club"]["wageBill"] = c.run("wages", lambda: _wage_bill(save, uid), None)
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
         return json.dumps(result)

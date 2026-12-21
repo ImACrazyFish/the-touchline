@@ -1,6 +1,27 @@
 // What public/fm-reader/touchline_reader.py hands back after reading a .fm save.
 
+export interface FmMatchPlayer {
+  name: string;
+  side: "home" | "away";
+  rating: number | null;
+  minutes: number;
+  goals: number;
+  assists: number;
+  on: number | null; // minute he came on
+  off: number | null; // minute he went off
+}
+
+export interface FmTeamStats {
+  shots: number; onTarget: number; xg: number; possession: number; corners: number; fouls: number;
+  yellow: number; red: number; clearCut: number; woodwork: number; passes: number; passesCompleted: number;
+}
+
 export interface FmFixture {
+  homeTeamId: number;
+  awayTeamId: number;
+  kickOff: string | null;
+  players?: FmMatchPlayer[]; // both sides, best rated first, when the save still holds the match
+  teamStats?: { home?: FmTeamStats; away?: FmTeamStats } | null;
   date: string | null;
   competitionId: number | null;
   competitionName: string | null;
@@ -53,6 +74,35 @@ export interface FmPlayerStats {
   red: number;
 }
 
+export interface FmTransfer {
+  kind: "in" | "out" | "loan_in" | "loan_out";
+  player: string;
+  age: number | null;
+  position: string | null;
+  club: string; // the other club
+  date: string | null;
+  value: number | null;
+  ability: number | null;
+}
+
+export interface FmOffer {
+  player: string;
+  buyer: string | null;
+  seller: string | null;
+  fee: number;
+  date: string | null;
+  stage: string | null;
+  incoming: boolean;
+}
+
+export interface FmInjury {
+  player: string;
+  date: string;
+  type: string | null;
+  severity: string | null; // slight, minor, major...
+  cause: string | null; // in_match, in_training...
+}
+
 export interface FmSaveSummary {
   game: string; // "FM26" | "FM27"
   build: string;
@@ -67,10 +117,15 @@ export interface FmSaveSummary {
     balance: number | null;
     reputation: number | null;
     lastLeaguePosition: number | null;
+    wageBill?: number | null;
   } | null;
   fixtures: FmFixture[];
   table: { competitionId: number | null; competitionName: string | null; rows: FmTableRow[] } | null;
   squad: FmPlayer[];
   stats: FmPlayerStats[];
+  transfers: FmTransfer[];
+  offers: FmOffer[];
+  injuries: FmInjury[];
+  names: { nationDbId: number | null; competitionDbIds: Record<string, number> };
   warnings: string[];
 }
