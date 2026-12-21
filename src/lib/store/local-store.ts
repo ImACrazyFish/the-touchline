@@ -1,7 +1,7 @@
 "use client";
-import { demoArticles, demoEvents, demoFixtures, demoSave } from "../demo-data";
+import { demoArticles, demoEvents, demoFanFeeds, demoFixtures, demoPressConferences, demoSave } from "../demo-data";
 import { nowIso, uid } from "../ids";
-import type { Article, Fixture, Save, SaveEvent } from "../types";
+import type { Article, FanFeed, Fixture, PressConference, Save, SaveEvent } from "../types";
 import type { DataStore } from "./types";
 
 // Demo mode backend: everything lives in this browser's localStorage.
@@ -12,17 +12,27 @@ interface DB {
   events: SaveEvent[];
   articles: Article[];
   fixtures: Fixture[];
+  pressConferences: PressConference[];
+  fanFeeds: FanFeed[];
 }
 
 function seed(): DB {
-  return { saves: [demoSave], events: demoEvents, articles: demoArticles, fixtures: demoFixtures };
+  return {
+    saves: [demoSave], events: demoEvents, articles: demoArticles, fixtures: demoFixtures,
+    pressConferences: demoPressConferences, fanFeeds: demoFanFeeds,
+  };
 }
 
 function read(): DB {
   if (typeof window === "undefined") return seed();
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as DB;
+    if (raw) {
+      const db = JSON.parse(raw) as DB;
+      db.pressConferences ??= []; // data saved before Phase 3
+      db.fanFeeds ??= [];
+      return db;
+    }
   } catch {
     /* corrupted storage falls back to seed */
   }
@@ -70,6 +80,8 @@ export const localStore: DataStore = {
       db.events = db.events.filter((e) => e.saveId !== id);
       db.articles = db.articles.filter((a) => a.saveId !== id);
       db.fixtures = db.fixtures.filter((f) => f.saveId !== id);
+      db.pressConferences = db.pressConferences.filter((p) => p.saveId !== id);
+      db.fanFeeds = db.fanFeeds.filter((f) => f.saveId !== id);
     });
   },
   async listEvents(saveId) {
@@ -110,5 +122,31 @@ export const localStore: DataStore = {
   },
   async listFixtures(saveId) {
     return read().fixtures.filter((f) => f.saveId === saveId);
+  },
+  async listPressConferences(saveId) {
+    return read().pressConferences.filter((p) => p.saveId === saveId);
+  },
+  async addPressConference(saveId, input) {
+    const pc: PressConference = { ...input, id: uid("pc-"), saveId, createdAt: nowIso() };
+    mutate((db) => db.pressConferences.push(pc));
+    return pc;
+  },
+  async deletePressConference(id) {
+    mutate((db) => {
+      db.pressConferences = db.pressConferences.filter((p) => p.id !== id);
+    });
+  },
+  async listFanFeeds(saveId) {
+    return read().fanFeeds.filter((f) => f.saveId === saveId);
+  },
+  async addFanFeed(saveId, input) {
+    const feed: FanFeed = { ...input, id: uid("feed-"), saveId, createdAt: nowIso() };
+    mutate((db) => db.fanFeeds.push(feed));
+    return feed;
+  },
+  async deleteFanFeed(id) {
+    mutate((db) => {
+      db.fanFeeds = db.fanFeeds.filter((f) => f.id !== id);
+    });
   },
 };

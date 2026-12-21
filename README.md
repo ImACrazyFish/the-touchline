@@ -26,7 +26,7 @@ The key is only read in `src/app/api/articles/generate/route.ts` on the server a
 ### Accounts and database (Supabase)
 
 1. Create a project at supabase.com.
-2. In the SQL editor, run `supabase/migrations/0001_init.sql`. It creates every table and switches on Row Level Security so each user can only read and write their own rows.
+2. In the SQL editor, run the files in `supabase/migrations/` in order. It creates every table and switches on Row Level Security so each user can only read and write their own rows.
 3. Under Project Settings, API, copy the project URL and the `anon` public key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 4. Restart. You'll see a sign-in screen; create an account and your first save.
 
@@ -48,6 +48,8 @@ src/
     ai/prompt.ts          what the AI is told (facts locked, history included)
     ai/openai.ts          OpenAI call with JSON output + validation
     ai/demo-writer.ts     offline writer used in demo mode
+    ai/media.ts           prompts for press conferences and the fan feed
+    ai/demo-media.ts      offline press and fan writers
     store/                DataStore interface: local (demo) and Supabase backends
 supabase/migrations/      database schema with RLS
 ```
@@ -62,7 +64,10 @@ supabase/migrations/      database schema with RLS
 
 - Phase 1: dashboard, navigation, saves (create, switch, edit, delete), settings, schema, demo data. Done.
 - Phase 2 core: event system, newsroom (generate, another version, edit, save, delete, favourite, archive search), match reports, transfer storylines that develop step by step. Done.
-- Rivalries and documentary timeline read from the event history; documentary chapters come later.
-- Phase 3 (press conferences, fan reactions) and Phase 4 (season documentaries, deeper rivalry tracking): planned. Their pages say so and contain no dead buttons.
+- Phase 3: press conferences (seven types, one question at a time, five response styles, optional talking point, saved to history, can be turned into a story) and fan reactions (simulated feed from supporters, rivals, neutrals, journalists, former players and pundits, with mood filters, clearly labelled as fictional). Done.
+- Rivalries and the documentary timeline read from the event history.
+- Phase 4 (season documentaries, chapters, deeper rivalry tracking): next.
+
+If you already ran `0001_init.sql` on Supabase, also run `supabase/migrations/0002_media.sql` for Phase 3.
 
 Photos are free stock images from Unsplash; if they can't load, a pitch texture is shown instead. All clubs, players and publications in the demo are fictional.

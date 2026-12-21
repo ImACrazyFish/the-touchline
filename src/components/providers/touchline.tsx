@@ -8,7 +8,8 @@ import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
-import type { Article, ArticleDraft, Fixture, LeagueRow, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
+import { PRESS_KIND_LABEL } from "@/lib/ai/media";
+import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, PressConference, PressExchange, PressKind, PressQuestion, ResponseStyle, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
 import { useToast } from "./toast";
 
 const ACTIVE_KEY = "touchline:active-save";
@@ -27,6 +28,15 @@ interface TouchlineState {
   articles: Article[];
   fixtures: Fixture[];
   table: LeagueRow[];
+  pressConferences: PressConference[];
+  fanFeeds: FanFeed[];
+  askPressQuestions(kind: PressKind, opts: { topic?: SaveEvent; fixture?: Fixture }): Promise<{ questions: PressQuestion[]; source: "ai" | "demo" }>;
+  answerPressQuestion(kind: PressKind, q: PressQuestion, style: ResponseStyle, note: string, previous: PressExchange[]): Promise<string>;
+  savePressConference(kind: PressKind, exchanges: PressExchange[], topic?: SaveEvent): Promise<PressConference>;
+  deletePressConference(id: string): Promise<void>;
+  generateFanFeed(topic: SaveEvent, moods: FanMood[]): Promise<{ posts: FanPost[]; source: "ai" | "demo" }>;
+  saveFanFeed(topic: SaveEvent, posts: FanPost[], source: "ai" | "demo"): Promise<FanFeed>;
+  deleteFanFeed(id: string): Promise<void>;
   selectSave(id: string): void;
   createSave(input: SaveInput): Promise<Save>;
   updateSave(patch: Partial<SaveInput>): Promise<void>;
@@ -55,6 +65,8 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<SaveEvent[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
+  const [pressConferences, setPress] = useState<PressConference[]>([]);
+  const [fanFeeds, setFeeds] = useState<FanFeed[]>([]);
 
   // Server capabilities (is an OpenAI key configured?)
   useEffect(() => {
@@ -85,9 +97,13 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   }, [store]);
 
   const loadSaveData = useCallback(async (id: string | null) => {
-    if (!id) { setEvents([]); setArticles([]); setFixtures([]); return; }
-    const [e, a, f] = await Promise.all([store.listEvents(id), store.listArticles(id), store.listFixtures(id)]);
+    if (!id) { setEvents([]); setArticles([]); setFixtures([]); setPress([]); setFeeds([]); return; }
+    const [e, a, f, p, fd] = await Promise.all([
+      store.listEvents(id), store.listArticles(id), store.listFixtures(id), store.listPressConferences(id), store.listFanFeeds(id),
+    ]);
     setEvents(e); setArticles(a); setFixtures(f);
+    setPress(p.sort((x, y) => y.heldOn.localeCompare(x.heldOn) || y.createdAt.localeCompare(x.createdAt)));
+    setFeeds(fd.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
   }, [store]);
 
   useEffect(() => {
@@ -117,6 +133,21 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     loadSaveData(id).catch((err) => toast("error", (err as Error).message));
   }, [loadSaveData, toast]);
 
+  /** POST to one of our AI routes, with the user's token when accounts are on. */
+  const aiPost = useCallback(async <T,>(path: string, body: unknown): Promise<T> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (session) headers.Authorization = `Bearer ${session.access_token}`;
+    const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+    return data as T;
+  }, [session]);
+
+  const contextFor = (incoming: Partial<SaveEvent>) => {
+    const date = incoming.date ?? save!.currentDate;
+    return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming);
+  };
+
   const value: TouchlineState = {
     ready: ready || needsAuth,
     mode: store.mode,
@@ -129,6 +160,61 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     articles: sortedArticles,
     fixtures,
     table,
+    pressConferences,
+    fanFeeds,
+    async askPressQuestions(kind, { topic, fixture }) {
+      if (!save) throw new Error("No active save.");
+      // Include the topic itself: after a match, the streak should count that match.
+      const context = contextFor({ date: topic?.date ?? save.currentDate, players: topic?.players ?? [], clubs: topic?.clubs ?? (fixture ? [fixture.opponent] : []) });
+      return aiPost("/api/press/questions", { save, kind, context, topic, fixture });
+    },
+    async answerPressQuestion(kind, question, style, note, previous) {
+      if (!save) throw new Error("No active save.");
+      const context = contextFor({ date: save.currentDate, players: [], clubs: [] });
+      const res = await aiPost<{ answer: string }>("/api/press/answer", {
+        save, kind, context, question, style, note, previous: previous.map((p) => ({ question: p.question, answer: p.answer })),
+      });
+      return res.answer;
+    },
+    async savePressConference(kind, exchanges, topic) {
+      if (!save) throw new Error("No active save.");
+      const heldOn = topic?.date ?? save.currentDate;
+      const boldest = exchanges.find((x) => x.style === "Aggressive" || x.style === "Honest") ?? exchanges[0];
+      // The presser becomes part of the save's history, so later stories can quote it.
+      const ev = await store.addEvent(save.id, {
+        type: "press_conference",
+        title: `${PRESS_KIND_LABEL[kind]} press conference${topic ? ` after ${topic.title}` : ""}`,
+        description: boldest ? `${save.managerName} (${boldest.style.toLowerCase()}) on "${boldest.question}": "${boldest.answer}"` : undefined,
+        date: heldOn,
+        players: topic?.players ?? [],
+        clubs: topic?.clubs ?? [],
+        importance: exchanges.some((x) => x.style === "Aggressive") ? 2 : 1,
+      });
+      setEvents((x) => [ev, ...x]);
+      const pc = await store.addPressConference(save.id, { kind, heldOn, exchanges, eventId: ev.id, topicEventId: topic?.id });
+      setPress((x) => [pc, ...x]);
+      return pc;
+    },
+    async deletePressConference(id) {
+      const pc = pressConferences.find((p) => p.id === id);
+      await store.deletePressConference(id);
+      if (pc?.eventId) { await store.deleteEvent(pc.eventId); setEvents((x) => x.filter((e) => e.id !== pc.eventId)); }
+      setPress((x) => x.filter((p) => p.id !== id));
+    },
+    async generateFanFeed(topic, moods) {
+      if (!save) throw new Error("No active save.");
+      return aiPost("/api/fans/generate", { save, context: contextFor(topic), topic, moods, count: 10 });
+    },
+    async saveFanFeed(topic, posts, source) {
+      if (!save) throw new Error("No active save.");
+      const feed = await store.addFanFeed(save.id, { eventId: topic.id, topic: topic.title, posts, source });
+      setFeeds((x) => [feed, ...x]);
+      return feed;
+    },
+    async deleteFanFeed(id) {
+      await store.deleteFanFeed(id);
+      setFeeds((x) => x.filter((f) => f.id !== id));
+    },
     selectSave,
     async createSave(input) {
       const s = await store.createSave(input);
@@ -167,17 +253,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     },
     async generateDraft(event, opts) {
       if (!save) throw new Error("No active save.");
-      const history = events.filter((e) => e.id !== event.id && e.date <= event.date);
-      const context = buildStoryContext(save, history, event);
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (session) headers.Authorization = `Bearer ${session.access_token}`;
-      const res = await fetch("/api/articles/generate", {
-        method: "POST", headers,
-        body: JSON.stringify({ save, event, context, angle: opts?.angle, variant: opts?.variant ?? 0 }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Generation failed");
-      return data;
+      return aiPost("/api/articles/generate", { save, event, context: contextFor(event), angle: opts?.angle, variant: opts?.variant ?? 0 });
     },
     async publishArticle(draft, meta) {
       if (!save) throw new Error("No active save.");

@@ -20,16 +20,21 @@ export function aiEnabled() {
   return Boolean(process.env.OPENAI_API_KEY);
 }
 
-export async function generateWithOpenAI(req: GenerateArticleRequest): Promise<ArticleDraft> {
+/** Ask the model for a JSON object and validate it against a schema. */
+export async function completeJSON<T>(system: string, user: string, schema: z.ZodType<T>): Promise<T> {
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const completion = await client.chat.completions.create({
     model: process.env.OPENAI_MODEL || "gpt-5-mini",
     response_format: { type: "json_object" },
     messages: [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: buildUserPrompt(req) },
+      { role: "system", content: system },
+      { role: "user", content: user },
     ],
   });
   const raw = completion.choices[0]?.message?.content ?? "{}";
-  return DraftSchema.parse(JSON.parse(raw));
+  return schema.parse(JSON.parse(raw));
+}
+
+export async function generateWithOpenAI(req: GenerateArticleRequest): Promise<ArticleDraft> {
+  return completeJSON(SYSTEM_PROMPT, buildUserPrompt(req), DraftSchema);
 }

@@ -25,13 +25,30 @@ Hard rules:
 - British English. 250 to 450 words. Paragraphs separated by a blank line.
 Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": string, "category": one of ["Breaking News","Match Report","Transfer News","Analysis","Feature","Opinion","Injury Update","Club Statement"], "tags": string[]}`;
 
-export function buildUserPrompt({ save, event, context, angle, variant }: GenerateArticleRequest): string {
+export function saveBrief(save: Save, context: StoryContext, date: string): string[] {
   const lines: string[] = [];
   lines.push(`CLUB: ${save.clubName} (${save.country}, ${save.league}, season ${save.season}). Reputation: ${save.reputation}. Style of play: ${save.style}.`);
   lines.push(`MANAGER: ${save.managerName}. League position: ${save.leaguePosition}/${save.leagueSize}. Rivals: ${save.rivals.join(", ") || "none"}.`);
-  lines.push(`IN-GAME DATE: ${event.date}. Recent form (oldest to newest): ${context.form || "n/a"}.`);
-  lines.push("");
-  lines.push(`NEW EVENT (${event.type}): ${event.title}`);
+  lines.push(`IN-GAME DATE: ${date}. Recent form (oldest to newest): ${context.form || "n/a"}.`);
+  return lines;
+}
+
+export function historyBrief(context: StoryContext): string[] {
+  const lines: string[] = [];
+  if (context.storylines.length) {
+    lines.push("ONGOING STORYLINES:");
+    for (const s of context.storylines) lines.push(`- ${s}`);
+  }
+  if (context.relevantEvents.length) {
+    lines.push("RELEVANT EARLIER EVENTS IN THIS SAVE:");
+    for (const e of [...context.relevantEvents].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`- ${e.date}: ${e.title}${e.description ? `. ${e.description}` : ""}`);
+  }
+  return lines;
+}
+
+export function eventBrief(event: SaveEvent): string[] {
+  const lines: string[] = [];
+  lines.push(`EVENT (${event.type}): ${event.title}`);
   if (event.description) lines.push(`Details: ${event.description}`);
   if (event.players.length) lines.push(`Players: ${event.players.join(", ")}`);
   if (event.clubs.length) lines.push(`Other clubs: ${event.clubs.join(", ")}`);
@@ -50,16 +67,11 @@ export function buildUserPrompt({ save, event, context, angle, variant }: Genera
     const t = event.transfer;
     lines.push(`TRANSFER (facts): ${t.player}${t.age ? `, ${t.age}` : ""}${t.position ? `, ${t.position}` : ""}. ${t.fromClub} -> ${t.toClub}. Status: ${t.status ?? "n/a"}.${t.fee ? ` Fee: EUR ${t.fee.toLocaleString("en-GB")}.` : ""}${t.contract ? ` Contract: ${t.contract}.` : ""}`);
   }
-  lines.push("");
-  if (context.storylines.length) {
-    lines.push("ONGOING STORYLINES:");
-    for (const s of context.storylines) lines.push(`- ${s}`);
-  }
-  if (context.relevantEvents.length) {
-    lines.push("RELEVANT EARLIER EVENTS IN THIS SAVE:");
-    for (const e of [...context.relevantEvents].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`- ${e.date}: ${e.title}${e.description ? `. ${e.description}` : ""}`);
-  }
-  lines.push("");
+  return lines;
+}
+
+export function buildUserPrompt({ save, event, context, angle, variant }: GenerateArticleRequest): string {
+  const lines: string[] = [...saveBrief(save, context, event.date), "", ...eventBrief(event), "", ...historyBrief(context), ""];
   lines.push(`ANGLE: ${angle ?? "news"}. Suggested publications: ${PUBLICATIONS.join(", ")}.`);
   if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a clearly different headline, structure and angle from a standard write-up.`);
   return lines.join("\n");

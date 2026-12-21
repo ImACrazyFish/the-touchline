@@ -1,4 +1,4 @@
-import type { Article, Fixture, LeagueRow, Save, SaveEvent, SaveSnapshot } from "./types";
+import type { Article, FanFeed, Fixture, LeagueRow, PressConference, Save, SaveEvent, SaveSnapshot } from "./types";
 
 // Entirely fictional universe. No real clubs, players or publications.
 
@@ -119,6 +119,12 @@ const storyEvents: SaveEvent[] = [
     players: ["Mateo Varga"], clubs: ["Northgate United"], importance: 2, createdAt: T,
     transfer: { player: "Mateo Varga", age: 29, position: "ST", fromClub: "Kingsbridge Athletic", toClub: "Northgate United", fee: 14_000_000, status: "Interest" },
   },
+  {
+    id: "demo-e7", saveId: DEMO_SAVE_ID, type: "press_conference", date: "2027-12-11",
+    title: "Post-match press conference after Beat Saltmarsh United 3-1",
+    description: `Youri Hart (defensive) on "Mateo Varga came on in the 85th minute again. Is he part of your plans?": "Mateo is my player and he trains like a professional. I won't discuss team selection through the newspapers, and I won't have him used as a stick to beat the group with."`,
+    players: ["Mateo Varga"], clubs: [], importance: 2, createdAt: T,
+  },
 ];
 
 export const demoEvents: SaveEvent[] = [...storyEvents, ...LEAGUE.map(matchEvent)].sort((a, b) =>
@@ -230,6 +236,38 @@ export const demoArticles: Article[] = [
     journalist: "Sam Okoro", publication: "Kingsbridge Evening Post", publishedAt: "2027-11-21",
     category: "Injury Update", tags: ["Callum Reid", "Injury"],
     favourite: false, saved: true, source: "demo", createdAt: T, updatedAt: T,
+  },
+];
+
+export const demoPressConferences: PressConference[] = [
+  {
+    id: "demo-pc1", saveId: DEMO_SAVE_ID, eventId: "demo-e7", topicEventId: "demo-m17", kind: "post_match", heldOn: "2027-12-11", createdAt: T,
+    exchanges: [
+      { journalist: "Ellie Marston", outlet: "The Touchline", style: "Diplomatic",
+        question: "3-1 against Saltmarsh and twelve unbeaten. How satisfied are you?",
+        answer: "Satisfied with the performance, yes. Twelve unbeaten is a nice number for you to write, but inside the building we only talk about the next one. The players earned tonight." },
+      { journalist: "Marco Bellini", outlet: "Transfer Desk", style: "Defensive",
+        question: "Mateo Varga came on in the 85th minute again. Is he part of your plans?",
+        answer: "Mateo is my player and he trains like a professional. I won't discuss team selection through the newspapers, and I won't have him used as a stick to beat the group with." },
+      { journalist: "Sam Okoro", outlet: "Evening Post Sport", style: "Humorous",
+        question: "Boxing Day is Calder Rovers. Are you already thinking about it?",
+        answer: "I've been thinking about it since September, if I'm honest. My wife tells me I talk about Calder in my sleep. We'll be ready." },
+    ],
+  },
+];
+
+export const demoFanFeeds: FanFeed[] = [
+  {
+    id: "demo-feed1", saveId: DEMO_SAVE_ID, eventId: "demo-m17", topic: "Beat Saltmarsh United 3-1", source: "demo", createdAt: T,
+    posts: [
+      { author: "Rob Ward", handle: "kingsbridge_riverside", persona: "Supporter", mood: "Happy", text: "TWELVE UNBEATEN. Seixas is the best money this club has ever spent and I will not be taking questions 💚", likes: 842, reposts: 120, minutesAgo: 4 },
+      { author: "Kez Patel", handle: "calder_army", persona: "Rival fan", mood: "Sarcastic", text: "Kingsbridge beat Saltmarsh and think they're winning the league 😂 See you Boxing Day lads", likes: 311, reposts: 44, minutesAgo: 11 },
+      { author: "Ellie Marston", handle: "elliemarston", persona: "Journalist", mood: "Optimistic", text: "Kingsbridge now unbeaten in 12. Reid back from injury and scoring. Varga on for five minutes again. Full report on site.", likes: 1290, reposts: 233, minutesAgo: 19 },
+      { author: "Aoife Doyle", handle: "kingsbridge_faithful", persona: "Supporter", mood: "Worried", text: "Great result but Varga getting 5 mins AGAIN. He's going to walk in January and it'll be to Northgate of all places", likes: 518, reposts: 61, minutesAgo: 26 },
+      { author: "Liam Shaw", handle: "liamshaw_tv", persona: "Pundit", mood: "Optimistic", text: "Hart's press is the best-drilled in the division. 14 high turnovers tonight. Title contenders? Don't rule it out.", likes: 2210, reposts: 402, minutesAgo: 48 },
+      { author: "Danny Clarke", handle: "dannyclarke_9", persona: "Former player", mood: "Happy", text: "Lovely to see the old place rocking again. Riverside End was bouncing tonight. Proud 💚", likes: 3104, reposts: 188, minutesAgo: 73 },
+      { author: "Jess Bell", handle: "jessbell", persona: "Neutral", mood: "Optimistic", text: "Kingsbridge are genuinely fun to watch this season. Not something I thought I'd say in August.", likes: 97, reposts: 5, minutesAgo: 95 },
+    ],
   },
 ];
 

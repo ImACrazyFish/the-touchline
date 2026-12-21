@@ -1,6 +1,6 @@
 "use client";
 import { getSupabase } from "../supabase/client";
-import type { Article, Fixture, Save, SaveEvent } from "../types";
+import type { Article, FanFeed, Fixture, PressConference, Save, SaveEvent } from "../types";
 import type { DataStore } from "./types";
 
 // Supabase backend. RLS on every table guarantees users only touch their own rows.
@@ -138,4 +138,42 @@ export const supabaseStore: DataStore = {
     const rows = check(await getSupabase().from("fixtures").select("*").eq("save_id", saveId).order("fixture_date"));
     return (rows as Row[]).map((r): Fixture => ({ id: r.id, saveId: r.save_id, date: r.fixture_date, opponent: r.opponent, venue: r.venue, competition: r.competition }));
   },
+  async listPressConferences(saveId) {
+    const rows = check(await getSupabase().from("press_conferences").select("*").eq("save_id", saveId).order("held_on", { ascending: false }));
+    return (rows as Row[]).map(toPress);
+  },
+  async addPressConference(saveId, p) {
+    const row = check(await getSupabase().from("press_conferences").insert({
+      save_id: saveId, event_id: p.eventId ?? null, topic_event_id: p.topicEventId ?? null, kind: p.kind,
+      response_style: p.exchanges.at(-1)?.style ?? null, transcript: p.exchanges, held_on: p.heldOn,
+    }).select().single());
+    return toPress(row as Row);
+  },
+  async deletePressConference(id) {
+    check(await getSupabase().from("press_conferences").delete().eq("id", id));
+  },
+  async listFanFeeds(saveId) {
+    const rows = check(await getSupabase().from("fan_feeds").select("*").eq("save_id", saveId).order("created_at", { ascending: false }));
+    return (rows as Row[]).map(toFeed);
+  },
+  async addFanFeed(saveId, f) {
+    const row = check(await getSupabase().from("fan_feeds").insert({
+      save_id: saveId, event_id: f.eventId ?? null, topic: f.topic, posts: f.posts, source: f.source,
+    }).select().single());
+    return toFeed(row as Row);
+  },
+  async deleteFanFeed(id) {
+    check(await getSupabase().from("fan_feeds").delete().eq("id", id));
+  },
 };
+
+function toPress(r: Row): PressConference {
+  return {
+    id: r.id, saveId: r.save_id, eventId: r.event_id ?? undefined, topicEventId: r.topic_event_id ?? undefined,
+    kind: r.kind, heldOn: r.held_on, exchanges: r.transcript ?? [], createdAt: r.created_at,
+  };
+}
+
+function toFeed(r: Row): FanFeed {
+  return { id: r.id, saveId: r.save_id, eventId: r.event_id ?? undefined, topic: r.topic, posts: r.posts ?? [], source: r.source, createdAt: r.created_at };
+}

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { writeDemoArticle } from "@/lib/ai/demo-writer";
 import { aiEnabled, generateWithOpenAI } from "@/lib/ai/openai";
 import type { GenerateArticleRequest } from "@/lib/ai/prompt";
-import { supabaseServerConfigured, userFromRequest } from "@/lib/supabase/server";
+import { aiFailed, requireUser } from "@/lib/api";
 
 // Server-side only: the OpenAI key never reaches the browser.
 
@@ -16,10 +16,8 @@ const Body = z.object({
 });
 
 export async function POST(req: Request) {
-  if (supabaseServerConfigured()) {
-    const userId = await userFromRequest(req);
-    if (!userId) return NextResponse.json({ error: "Please sign in to generate stories." }, { status: 401 });
-  }
+  const denied = await requireUser(req);
+  if (denied) return denied;
 
   let parsed: GenerateArticleRequest;
   try {
@@ -36,10 +34,6 @@ export async function POST(req: Request) {
     const draft = await generateWithOpenAI(parsed);
     return NextResponse.json({ draft, source: "ai" });
   } catch (err) {
-    console.error("[generate] OpenAI failed", err);
-    return NextResponse.json(
-      { error: "The newsroom couldn't file this story right now. Please try again in a moment." },
-      { status: 502 },
-    );
+    return aiFailed(err, "story");
   }
 }

@@ -18,6 +18,9 @@ export const EVENT_TYPES: { type: EventType; label: string; group: "Matches" | "
   { type: "appointment", label: "Manager appointment", group: "Club" },
 ];
 
+// Created by other features rather than typed in by hand.
+const SYSTEM_TYPES: { type: EventType; label: string }[] = [{ type: "press_conference", label: "Press conference" }];
+
 export const TRANSFER_TYPES: EventType[] = ["signing", "sale", "transfer_rumour"];
 
-export const labelFor = (t: EventType) => EVENT_TYPES.find((x) => x.type === t)?.label ?? t;
+export const labelFor = (t: EventType) => [...EVENT_TYPES, ...SYSTEM_TYPES].find((x) => x.type === t)?.label ?? t;

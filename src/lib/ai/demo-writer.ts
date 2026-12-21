@@ -77,6 +77,25 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
       `Sources close to ${t.fromClub} have confirmed the latest development in the ${t.player} story.`,
     ], seed));
     if (event.description) paras.push(event.description);
+  } else if (event.type === "press_conference") {
+    // description: `${manager} (style) on "question": "answer"`
+    const m = event.description?.match(/\((\w+)\) on "([\s\S]*?)": "([\s\S]*)"$/);
+    const surnameMgr = save.managerName.split(" ").at(-1);
+    category = "Breaking News";
+    if (m) {
+      const [, style, question, answer] = m;
+      const firstLine = answer.split(/(?<=[.!?])\s/)[0].replace(/[.!?]$/, "");
+      const verb: Record<string, string> = {
+        aggressive: "hits back", honest: "opens up", humorous: "laughs off the pressure", defensive: "defends his squad", diplomatic: "keeps his counsel",
+      };
+      headline = `${surnameMgr} ${verb[style] ?? "speaks"}: "${firstLine.length > 70 ? firstLine.slice(0, 67) + "..." : firstLine}"`;
+      subheadline = `${club} manager faces the media${event.title.includes(" after ") ? ` ${event.title.slice(event.title.indexOf(" after "))}` : ""}`;
+      paras.push(`${style === "diplomatic" ? `${save.managerName} chose his words carefully` : style === "humorous" ? `${save.managerName} was in a playful mood` : `${save.managerName} did not hold back`} when asked: "${question}"`);
+      paras.push(`"${answer}" he told reporters.`);
+    } else {
+      subheadline = `${club} manager faces the media`;
+      paras.push(`${event.title}.`);
+    }
   } else {
     category = event.type === "injury" ? "Injury Update" : event.type === "trophy" || event.type === "promotion" ? "Feature" : "Breaking News";
     subheadline = event.description ?? `The latest from ${club}`;

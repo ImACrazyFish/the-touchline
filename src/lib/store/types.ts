@@ -1,4 +1,4 @@
-import type { Article, ArticleDraft, Fixture, Save, SaveEvent, SaveEventInput, SaveInput } from "../types";
+import type { Article, ArticleDraft, FanFeed, Fixture, PressConference, Save, SaveEvent, SaveEventInput, SaveInput } from "../types";
 
 export type StoreMode = "demo" | "supabase";
 
@@ -26,4 +26,12 @@ export interface DataStore {
   deleteArticle(id: string): Promise<void>;
 
   listFixtures(saveId: string): Promise<Fixture[]>;
+
+  listPressConferences(saveId: string): Promise<PressConference[]>;
+  addPressConference(saveId: string, input: Omit<PressConference, "id" | "saveId" | "createdAt">): Promise<PressConference>;
+  deletePressConference(id: string): Promise<void>;
+
+  listFanFeeds(saveId: string): Promise<FanFeed[]>;
+  addFanFeed(saveId: string, input: Omit<FanFeed, "id" | "saveId" | "createdAt">): Promise<FanFeed>;
+  deleteFanFeed(id: string): Promise<void>;
 }

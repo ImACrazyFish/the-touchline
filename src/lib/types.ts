@@ -55,7 +55,8 @@ export type EventType =
   | "transfer_rumour"
   | "player_unhappy"
   | "milestone"
-  | "appointment";
+  | "appointment"
+  | "press_conference";
 
 export interface MatchDetails {
   homeTeam: string;
@@ -163,4 +164,57 @@ export interface SaveSnapshot {
   articles: Article[];
   fixtures: Fixture[];
   table: LeagueRow[];
+}
+
+// ---- Press conferences --------------------------------------------------------
+
+export type PressKind = "pre_match" | "post_match" | "transfer" | "crisis" | "derby" | "europe" | "trophy";
+export type ResponseStyle = "Diplomatic" | "Aggressive" | "Honest" | "Humorous" | "Defensive";
+
+export interface PressQuestion {
+  journalist: string;
+  outlet: string;
+  question: string;
+}
+
+export interface PressExchange extends PressQuestion {
+  style: ResponseStyle;
+  answer: string;
+}
+
+export interface PressConference {
+  id: ID;
+  saveId: ID;
+  eventId?: ID; // the press_conference event in the history
+  topicEventId?: ID; // the event it was about, e.g. a match
+  kind: PressKind;
+  heldOn: string;
+  exchanges: PressExchange[];
+  createdAt: string;
+}
+
+// ---- Fan reactions -------------------------------------------------------------
+
+export type FanPersona = "Supporter" | "Rival fan" | "Neutral" | "Journalist" | "Former player" | "Pundit";
+export type FanMood = "Happy" | "Angry" | "Sarcastic" | "Optimistic" | "Worried";
+
+export interface FanPost {
+  author: string;
+  handle: string;
+  persona: FanPersona;
+  mood: FanMood;
+  text: string;
+  likes: number;
+  reposts: number;
+  minutesAgo: number;
+}
+
+export interface FanFeed {
+  id: ID;
+  saveId: ID;
+  eventId?: ID;
+  topic: string;
+  posts: FanPost[];
+  source: "ai" | "demo";
+  createdAt: string;
 }
