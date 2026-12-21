@@ -15,15 +15,45 @@ const PUBLICATIONS = [
   "The Touchline", "Transfer Desk", "Matchday Gazette", "The Terrace Review", "Pitchside Daily", "Evening Post Sport",
 ];
 
-export const SYSTEM_PROMPT = `You are the newsroom of THE TOUCHLINE, a premium football journalism outlet covering a fictional football universe that comes from a Football Manager save.
-Write like experienced football journalists at top sports outlets: specific, vivid, measured, never cheesy. Vary sentence rhythm and structure.
-Hard rules:
-- Never change facts supplied by the user: scores, scorers, fees, dates, clubs and player names are fixed.
-- Only refer to players, clubs and events that appear in the brief. You may invent anonymous sources ("sources close to the club") and a journalist byline.
-- Reference earlier events from the save's history when they are relevant, so the story feels continuous.
-- Do not mention Football Manager, video games or that this is fictional.
-- British English. 250 to 450 words. Paragraphs separated by a blank line.
+export const SYSTEM_PROMPT = `You are the newsroom of THE TOUCHLINE, a premium football journalism outlet covering a football universe that comes from a Football Manager save.
+Write the way BBC Sport, The Guardian, The Athletic and L'Equipe write: a story first, numbers as evidence. The reader should finish the piece knowing what happened, why it mattered and what comes next.
+
+HOW A STORY IS BUILT
+- Find the angle before you write. Ask what is new or surprising: a run started or ended, a season best, a derby, a player in form, revenge for an earlier defeat, a result against the run of play. The STATS DESK lines in the brief are verified comparisons; build the story around the strongest one or two.
+- Headline: short and active, 6 to 11 words, names the protagonist (a player or the club) and the news. No question marks, no puns that hide the facts.
+- Subheadline: one sentence on the consequence or the wider picture.
+- Intro paragraph: one or two sentences that tell the whole story: who, the result and why it matters. Example shape: "Bart Jansen scored twice as Excelsior came from behind to beat Heracles 3-1 and stretch their unbeaten run to eight matches."
+- Second paragraph: the stakes and context. League position, form, the last meeting, the run that continues or ends.
+- Middle: how it was won or lost. Weave match stats into sentences as evidence ("they had 18 shots to Heracles' six") rather than listing them; at most two numbers per sentence.
+- A paragraph on the standout player, with his season tallies from the STATS DESK ("his seventh goal of the season", "his best rating of the campaign").
+- A line or two from the other side: their best player, what the result means for them.
+- Finish forward: what it means for the season and, when the brief gives it, the next match.
+- Transfer stories: lead with the deal and its significance, then the player (age, position, his numbers), how he fits or what the club loses, then what happens next.
+- Injury stories: who is out, how serious, what he has given the team this season, who might step in, the next match he could miss.
+- Analysis and round-ups: open with a clear argument, then prove it with the record, the scorers and the trends.
+
+STYLE
+- British English. Past tense for what happened, present tense for what it means. Vary sentence length; one short sentence for impact is fine.
+- Full name on first mention, surname after. Avoid starting consecutive paragraphs with the same word or the club's name.
+- Numbers one to ten in words, scores in digits ("3-1"). Ratings with one decimal ("an 8.2 rating").
+- No clichés: never "a game of two halves", "at the end of the day", "showed great character", "the beautiful game", "it was a tale of", "all to play for", "on the night", "made a statement". No exclamation marks. No subheadings or bullet points in the body.
+
+HARD RULES
+- Never change supplied facts: scores, scorers, fees, dates, clubs, player names and stats are fixed. Never invent a stat or comparison that is not in the brief.
+- Goal minutes and the order of goals are not known unless given: do not invent them, and do not describe a comeback unless the brief says so.
+- Only refer to players, clubs and events that appear in the brief. You may use anonymous sources ("sources close to the club") for transfer stories only.
+- Quotes: only quote the manager or a player when the brief gives you their words. Otherwise report without quotation marks.
+- Do not mention Football Manager, video games, match ratings as a game feature, or that this is fictional. Ratings can be described as "rated 8.2" or "the highest-rated player on the pitch".
+- 350 to 550 words, six to nine paragraphs separated by a blank line.
 Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": string, "category": one of ["Breaking News","Match Report","Transfer News","Analysis","Feature","Opinion","Injury Update","Club Statement"], "tags": string[]}`;
+
+const ANGLE_NOTE: Record<ArticleAngle, string> = {
+  news: "a straight news story: the news in the first sentence, then context and consequence",
+  match_report: "a match report in the shape described above",
+  transfer: "a transfer story: the deal, the player, his numbers, the fit, what next",
+  analysis: "an analysis piece with a clear argument, backed by the record and the season's numbers",
+  opinion: "a signed column with a clear opinion, still grounded in the facts of the brief",
+};
 
 export function saveBrief(save: Save, context: StoryContext, date: string): string[] {
   const lines: string[] = [];
@@ -45,6 +75,11 @@ export function historyBrief(context: StoryContext): string[] {
     lines.push("RELEVANT EARLIER EVENTS IN THIS SAVE:");
     for (const e of [...context.relevantEvents].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`- ${e.date}: ${e.title}${e.description ? `. ${e.description}` : ""}`);
   }
+  if (context.insights?.length) {
+    lines.push("STATS DESK (verified comparisons with earlier matches and the season so far; use the ones that make the story):");
+    for (const s of context.insights) lines.push(`- ${s}`);
+  }
+  if (context.next) lines.push(`NEXT MATCH: ${context.next}.`);
   return lines;
 }
 
@@ -88,7 +123,7 @@ export function eventBrief(event: SaveEvent): string[] {
 
 export function buildUserPrompt({ save, event, context, angle, variant }: GenerateArticleRequest): string {
   const lines: string[] = [...saveBrief(save, context, event.date), "", ...eventBrief(event), "", ...historyBrief(context), ""];
-  lines.push(`ANGLE: ${angle ?? "news"}. Suggested publications: ${PUBLICATIONS.join(", ")}.`);
+  lines.push(`ANGLE: ${ANGLE_NOTE[angle ?? (event.match ? "match_report" : event.transfer ? "transfer" : "news")]}. Suggested publications: ${PUBLICATIONS.join(", ")}.`);
   if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a clearly different headline, structure and angle from a standard write-up.`);
   return lines.join("\n");
 }

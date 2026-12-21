@@ -1,15 +1,15 @@
-import type { ArticleCategory, ArticleDraft } from "../types";
+import type { Fact } from "../stats-desk";
+import { nth, num, surname } from "../stats-desk";
+import type { ArticleCategory, ArticleDraft, MatchDetails, PlayerMatchLine, SaveEvent } from "../types";
 import type { GenerateArticleRequest } from "./prompt";
 
-// Template-based writer used in demo mode (no OpenAI key). It uses the same
-// inputs as the AI, including the save's memory, so continuity still shows.
+// Template-based writer used in demo mode (no OpenAI key). It is built the way a real match report
+// or transfer story is built: an intro that tells the whole story, then context, then the evidence,
+// the standout player, the other side and what comes next. The stats desk supplies the comparisons
+// with earlier matches, so every piece has a sense of the season around it.
 
 const JOURNALISTS = ["Ellie Marston", "Sam Okoro", "Marco Bellini", "Hannah Kerr", "Tomás Ferreira", "Priya Nair"];
 const PUBS = ["The Touchline", "Matchday Gazette", "Pitchside Daily", "The Terrace Review"];
-
-function pick<T>(arr: T[], seed: number): T {
-  return arr[Math.abs(seed) % arr.length];
-}
 
 function hash(s: string) {
   let h = 0;
@@ -17,128 +17,467 @@ function hash(s: string) {
   return h;
 }
 
-const fmtFee = (n?: number) => (n ? `€${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}m` : "an undisclosed fee");
-
-export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
-  const { save, event, context } = req;
-  const seed = hash(event.id + event.title) + (req.variant ?? 0) * 7;
-  const club = save.clubName;
-  const paras: string[] = [];
-  let headline = event.title;
-  let subheadline = "";
-  let category: ArticleCategory = "Breaking News";
-
-  if (event.match) {
-    const m = event.match;
-    const home = m.homeTeam === club;
-    const us = home ? m.homeScore : m.awayScore;
-    const them = home ? m.awayScore : m.homeScore;
-    const opp = home ? m.awayTeam : m.homeTeam;
-    // Ratings come best first, so the first of ours is our standout player.
-    const lead = m.ratings?.find((p) => p.side === (home ? "home" : "away"))?.name ?? m.scorers?.[0]?.replace(/\s+(\d|\().*$/, "");
-    category = "Match Report";
-    if (us > them) {
-      headline = pick([
-        `${lead ?? club} inspires ${club} to ${us}-${them} win over ${opp}`,
-        `${club} see off ${opp} to keep momentum rolling`,
-        `Clinical ${club} too strong for ${opp}`,
-      ], seed);
-      subheadline = context.streak ? `${save.managerName}'s side are now ${context.streak}` : `${save.managerName} hails a complete performance`;
-    } else if (us < them) {
-      headline = pick([`${club} fall to ${us}-${them} defeat against ${opp}`, `Questions for ${save.managerName} after ${opp} setback`], seed);
-      subheadline = `A frustrating afternoon raises fresh doubts about ${club}'s direction`;
-    } else {
-      headline = pick([`${club} held ${us}-${them} by stubborn ${opp}`, `Honours even as ${club} and ${opp} share the points`], seed);
-      subheadline = `Two points dropped or one gained? ${save.managerName} weighs it up`;
-    }
-    paras.push(
-      `${m.homeTeam} ${m.homeScore}-${m.awayScore} ${m.awayTeam} was the final score in the ${m.competition}${m.scorers?.length ? `, with goals from ${m.scorers.join(", ")}` : ""}.`,
-    );
-    if (m.playerOfTheMatch) {
-      const potm = m.ratings?.find((p) => p.name === m.playerOfTheMatch);
-      paras.push(`${m.playerOfTheMatch} was the standout performer${potm?.rating ? `, earning a match rating of ${potm.rating.toFixed(1)}` : ""}${potm?.goals ? ` and scoring ${potm.goals > 1 ? `${potm.goals} goals` : "once"}` : ""}${potm?.assists ? `${potm.goals ? " while also providing" : " and providing"} ${potm.assists > 1 ? `${potm.assists} assists` : "an assist"}` : ""}.`);
-    }
-    if (m.stats?.home && m.stats.away) {
-      const ours = home ? m.stats.home : m.stats.away, theirs = home ? m.stats.away : m.stats.home;
-      paras.push(`${club} had ${ours.possession}% of the ball and ${ours.shots} shots (${ours.onTarget} on target) to ${opp}'s ${theirs.shots}, with an expected-goals tally of ${ours.xg.toFixed(2)} against ${theirs.xg.toFixed(2)}.${ours.woodwork ? ` They also hit the woodwork ${ours.woodwork === 1 ? "once" : `${ours.woodwork} times`}.` : ""}`);
-    }
-    if (m.keyEvents) paras.push(m.keyEvents);
-    if (m.tacticalContext) paras.push(`Tactically, ${m.tacticalContext.charAt(0).toLowerCase()}${m.tacticalContext.slice(1)}`);
-    if (m.redCards?.length) paras.push(`The game turned on a red card for ${m.redCards.join(" and ")}.`);
-    if (m.managerComments) paras.push(`"${m.managerComments.trim().replace(/[.!?]+$/, "")}," said ${save.managerName} afterwards.`);
-  } else if (event.transfer) {
-    const t = event.transfer;
-    category = "Transfer News";
-    const map: Record<string, string> = {
-      Interest: `${t.toClub} keeping tabs on ${t.player}`,
-      Bid: `${t.toClub} lodge ${fmtFee(t.fee)} bid for ${t.player}`,
-      Rejected: `${t.fromClub} reject ${t.toClub} offer for ${t.player}`,
-      Negotiating: `${t.toClub} in talks over ${t.player} deal`,
-      Medical: `${t.player} undergoes ${t.toClub} medical`,
-      Completed: t.contract === "Loan" ? `${t.player} joins ${t.toClub} on loan` : `${t.player} completes ${fmtFee(t.fee)} move to ${t.toClub}`,
-      "Wants out": `${t.player} wants out of ${t.fromClub}`,
-    };
-    headline = map[t.status ?? "Interest"] ?? event.title;
-    subheadline = `${t.age ? `The ${t.age}-year-old${t.position ? ` ${t.position}` : ""}` : t.player} ${t.status === "Completed" ? "seals his move" : "could be on the move"}${t.fee ? `, with ${fmtFee(t.fee)} the figure involved` : ""}`;
-    paras.push(pick([
-      `${t.player} is at the centre of a developing story involving ${t.fromClub} and ${t.toClub}, The Touchline understands.`,
-      `The saga surrounding ${t.player} has taken another turn, with ${t.toClub} now firmly in the picture.`,
-      `Sources close to ${t.fromClub} have confirmed the latest development in the ${t.player} story.`,
-    ], seed));
-    if (event.description) paras.push(event.description);
-    if (t.status === "Completed") {
-      const arriving = t.toClub === club;
-      paras.push(arriving
-        ? `${t.player}${t.position ? `, a ${t.position},` : ""} now has to prove he can make an impact under ${save.managerName}, who has been keen to strengthen the squad.`
-        : `${club} will now have to cope without ${t.player}, and ${save.managerName} faces questions over how the gap will be filled.`);
-    }
-  } else if (event.type === "press_conference") {
-    // description: `${manager} (style) on "question": "answer"`
-    const m = event.description?.match(/\((\w+)\) on "([\s\S]*?)": "([\s\S]*)"$/);
-    const surnameMgr = save.managerName.split(" ").at(-1);
-    category = "Breaking News";
-    if (m) {
-      const [, style, question, answer] = m;
-      const firstLine = answer.split(/(?<=[.!?])\s/)[0].replace(/[.!?]$/, "");
-      const verb: Record<string, string> = {
-        aggressive: "hits back", honest: "opens up", humorous: "laughs off the pressure", defensive: "defends his squad", diplomatic: "keeps his counsel",
-      };
-      headline = `${surnameMgr} ${verb[style] ?? "speaks"}: "${firstLine.length > 70 ? firstLine.slice(0, 67) + "..." : firstLine}"`;
-      subheadline = `${club} manager faces the media${event.title.includes(" after ") ? ` ${event.title.slice(event.title.indexOf(" after "))}` : ""}`;
-      paras.push(`${style === "diplomatic" ? `${save.managerName} chose his words carefully` : style === "humorous" ? `${save.managerName} was in a playful mood` : `${save.managerName} did not hold back`} when asked: "${question}"`);
-      paras.push(`"${answer}" he told reporters.`);
-    } else {
-      subheadline = `${club} manager faces the media`;
-      paras.push(`${event.title}.`);
-    }
-  } else {
-    category = event.type === "injury" ? "Injury Update" : event.type === "trophy" || event.type === "promotion" ? "Feature" : event.type === "milestone" ? "Analysis" : "Breaking News";
-    subheadline = event.description?.split(/(?<=[.!?])\s/)[0] ?? `The latest from ${club}`;
-    paras.push(`${event.title}. ${event.description ?? ""}`.trim());
-  }
-
-  const callbacks = context.relevantEvents.filter((e) => e.id !== event.id).slice(0, 3).sort((a, b) => a.date.localeCompare(b.date));
-  if (callbacks.length) {
-    const lines = callbacks.map((e) => {
-      const month = new Date(`${e.date}T12:00:00Z`).toLocaleDateString("en-GB", { month: "long" });
-      return `In ${month} the story was "${e.title}".${e.description ? ` ${e.description}` : ""}`;
-    });
-    paras.push(`${pick(["Context matters here.", "None of this happens in isolation.", "The backstory is hard to ignore."], seed)} ${lines.join(" ")}`);
-  }
-  if (context.storylines.length) paras.push(context.storylines.slice(0, 2).join(" "));
-  paras.push(pick([
-    `For ${save.managerName}, the next few weeks will say a great deal about where this ${save.season} campaign is heading.`,
-    `Inside the club, the mood is one of quiet determination. Outside it, supporters will draw their own conclusions.`,
-    `What happens next will shape the narrative around ${club} for the rest of the season.`,
-  ], seed));
-
-  return {
-    headline,
-    subheadline,
-    body: paras.join("\n\n"),
-    journalist: pick(JOURNALISTS, seed),
-    publication: pick(PUBS, seed >> 2),
-    category,
-    tags: Array.from(new Set([...event.players, ...event.clubs])).slice(0, 5),
+/** A small seeded chooser, so the same event always reads the same and a new variant reads differently. */
+function chooser(seed: number) {
+  let n = Math.abs(seed) || 1;
+  return <T,>(arr: T[]): T => {
+    n = (Math.imul(n, 1103515245) + 12345) & 0x7fffffff;
+    return arr[n % arr.length];
   };
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const listing = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+const fmtFee = (n?: number) => (n ? `€${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}m` : null);
+const rating = (r: number | null | undefined) => (r == null ? "" : r.toFixed(1));
+const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${num(n)} times`);
+
+interface Scorer { name: string; goals: number; ours: boolean; sub: boolean; line?: PlayerMatchLine }
+
+/** Our scorers and theirs, from the ratings when the save holds them, otherwise from the scorer list. */
+function scorersOf(m: MatchDetails, club: string): Scorer[] {
+  const ourSide = m.homeTeam === club ? "home" : "away";
+  if (m.ratings?.length) {
+    return m.ratings.filter((p) => p.goals > 0)
+      .map((p) => ({ name: p.name, goals: p.goals, ours: p.side === ourSide, sub: p.on != null, line: p }))
+      .sort((a, b) => b.goals - a.goals);
+  }
+  return (m.scorers ?? []).map((raw) => {
+    const forOther = / for (.+)$/.exec(raw);
+    const goals = Number(/\((\d+)\)/.exec(raw)?.[1] ?? (raw.match(/\d+'/g)?.length || 1));
+    const name = raw.replace(/ for .+$/, "").replace(/\s*\(\d+\)/, "").replace(/\s+\d+'.*$/, "").trim();
+    return { name, goals, ours: !forOther || forOther[1] === club, sub: false };
+  }).sort((a, b) => b.goals - a.goals);
+}
+
+function stadiumOf(e: SaveEvent) {
+  return /Played at ([^.]+)\./.exec(e.description ?? "")?.[1] ?? null;
+}
+
+function roundOf(e: SaveEvent) {
+  return /(third round|fourth round|quarter-final|semi-final|final)\./.exec(e.description ?? "")?.[1] ?? null;
+}
+
+/** Later sentences of a paragraph read better with "they" than the club's name again. */
+function deClub(text: string, club: string) {
+  if (text.startsWith(`${club}'s `)) return `Their ${text.slice(club.length + 3)}`;
+  if (text.startsWith(`${club} `)) return `They ${text.slice(club.length + 1)}`;
+  return text;
+}
+
+/** Same for a player who has just been named: "He has now scored in..." */
+function pronoun(text: string, name: string) {
+  const sur = surname(name);
+  for (const n of [name, sur]) {
+    if (text.startsWith(`${n}'s `)) return `His ${text.slice(n.length + 3)}`;
+    if (text.startsWith(`${n} `)) return `He ${text.slice(n.length + 1)}`;
+  }
+  return text;
+}
+
+const has = (facts: Fact[], kind: string) => facts.find((f) => f.kind === kind);
+const forPlayer = (facts: Fact[], name: string) => facts.filter((f) => f.player === name);
+
+// ---- Match reports ------------------------------------------------------------
+
+function matchReport(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event, context } = req;
+  const m = event.match!;
+  const club = save.clubName;
+  const facts = context.facts ?? [];
+  const home = m.homeTeam === club;
+  const us = home ? m.homeScore : m.awayScore;
+  const them = home ? m.awayScore : m.homeScore;
+  const opp = home ? m.awayTeam : m.homeTeam;
+  const result = us > them ? "W" : us < them ? "L" : "D";
+  const side = home ? "home" : "away";
+  const ours = (m.ratings ?? []).filter((p) => p.side === side);
+  const theirs = (m.ratings ?? []).filter((p) => p.side !== side);
+  const scorers = scorersOf(m, club);
+  const ourScorers = scorers.filter((s) => s.ours);
+  const theirScorers = scorers.filter((s) => !s.ours);
+  const potm = m.ratings?.find((p) => p.name === m.playerOfTheMatch);
+  const ourBest = ours.find((p) => p.rating != null);
+  const theirBest = theirs.find((p) => p.rating != null);
+  const stadium = home ? stadiumOf(event) : null;
+  const round = roundOf(event);
+  const isLeague = m.competition === save.league;
+  const derby = save.rivals.includes(opp);
+  const mgr = save.managerName;
+  const mgrSurname = surname(mgr);
+  const ourStats = m.stats ? (home ? m.stats.home : m.stats.away) : undefined;
+  const theirStats = m.stats ? (home ? m.stats.away : m.stats.home) : undefined;
+
+  // The protagonist: the man who decided it, or the best of ours on a bad day.
+  const hero = result !== "L" ? ourScorers[0] : undefined;
+  const heroName = hero?.name ?? (result !== "L" && potm?.side === side ? potm.name : undefined);
+
+  // ---- The result in one clause.
+  const score = result === "L" ? `${them}-${us}` : `${us}-${them}`;
+  const comp = !isLeague && m.competition ? ` in the ${m.competition}${round ? ` ${round}` : ""}` : "";
+  const resultClause =
+    result === "W" ? (home ? `${club} beat ${opp} ${score}${stadium ? ` at ${stadium}` : ""}` : `${club} won ${score} at ${opp}`)
+    : result === "L" ? (home ? `${club} lost ${score} at home to ${opp}` : `${club} were beaten ${score} at ${opp}`)
+    : home ? `${club} were held to a ${score} draw by ${opp}${stadium ? ` at ${stadium}` : ""}` : `${club} drew ${score} at ${opp}`;
+
+  // ---- What it means, in a trailing clause.
+  const streak = has(facts, "win_streak"), ended = has(facts, "winless_ended"), unbeaten = has(facts, "unbeaten");
+  const lossRun = has(facts, "loss_streak"), runOver = has(facts, "unbeaten_ended"), winless = has(facts, "winless");
+  const biggest = has(facts, "biggest_win"), heaviest = has(facts, "heaviest_defeat"), revenge = has(facts, "revenge");
+  const core =
+    streak ? `make it ${num(streak.n!)} wins in a row`
+    : ended ? `end a run of ${num(ended.n!)} matches without a win`
+    : unbeaten && result !== "L" ? `stretch their unbeaten run to ${num(unbeaten.n!)} matches`
+    : biggest ? `record their biggest win of the season`
+    : derby && result === "W" ? `claim the derby bragging rights`
+    : revenge ? `avenge their defeat in the last meeting`
+    : "";
+  const meaning = core ? ` to ${core}` : "";
+  const lossMeaning =
+    runOver ? `, ending their ${num(runOver.n!)}-match unbeaten run`
+    : lossRun ? `, a ${nth(lossRun.n!)} straight defeat`
+    : heaviest ? `, their heaviest defeat of the season`
+    : winless ? `, extending their winless run to ${num(winless.n!)} matches`
+    : "";
+
+  // ---- Headline and intro.
+  let headline: string;
+  let intro: string;
+  const heroSur = heroName ? surname(heroName) : null;
+  if (result === "W") {
+    if (hero && hero.goals >= 3) {
+      headline = pick([`${heroSur} hat-trick sinks ${opp}`, `${heroSur} hits a hat-trick as ${club} beat ${opp}`]);
+      intro = `${hero.name} scored a hat-trick as ${resultClause}${comp}${meaning}.`;
+    } else if (hero && hero.goals === 2) {
+      headline = pick([`${heroSur} double gives ${club} win over ${opp}`, `${heroSur} scores twice as ${club} beat ${opp}`, `Two-goal ${heroSur} inspires ${club}`]);
+      intro = `${hero.name} scored twice as ${resultClause}${comp}${meaning}.`;
+    } else if (hero && us === 1) {
+      headline = pick([`${heroSur} goal enough for ${club} against ${opp}`, `${heroSur} strike earns ${club} narrow win`]);
+      intro = `${hero.name}'s goal was enough for ${club} to beat ${opp} 1-0${!home ? " away from home" : stadium ? ` at ${stadium}` : ""}${comp}${core ? ` and ${core}` : ""}.`;
+    } else if (streak) {
+      headline = pick([`${club} make it ${num(streak.n!)} in a row against ${opp}`, `${club} win again to extend winning run to ${num(streak.n!)}`]);
+      intro = `${hero ? `${hero.name} was on target as ` : ""}${resultClause}${comp}${meaning}.`;
+    } else if (biggest || us - them >= 3) {
+      headline = pick([`Rampant ${club} put ${num(us)} past ${opp}`, `${club} run riot against ${opp}`]);
+      intro = `${hero ? `${hero.name} was among the scorers as ` : ""}${resultClause}${comp}${meaning}.`;
+    } else if (derby) {
+      headline = pick([`${club} take derby honours against ${opp}`, `Derby delight for ${club} as ${opp} are beaten`]);
+      intro = `${hero ? `${hero.name} was on target as ` : ""}${resultClause}${comp}${meaning}.`;
+    } else {
+      headline = heroSur ? pick([`${heroSur} on target as ${club} beat ${opp}`, `${heroSur} leads ${club} past ${opp}`]) : `${club} see off ${opp}`;
+      intro = `${hero ? `${hero.name} was on target as ` : heroName ? `${heroName} starred as ` : ""}${resultClause}${comp}${meaning}.`;
+    }
+  } else if (result === "L") {
+    const villain = theirScorers[0];
+    headline = derby ? pick([`Derby defeat for ${club} as ${opp} win ${score}`, `${opp} take derby honours against ${club}`])
+      : runOver ? `${club}'s unbeaten run ends ${home ? "against" : "at"} ${opp}`
+      : lossRun ? pick([`${club} slump to another defeat against ${opp}`, `Pressure grows on ${mgrSurname} after ${opp} defeat`])
+      : villain && villain.goals >= 3 ? `${surname(villain.name)} hat-trick sinks ${club}`
+      : villain && villain.goals >= 2 ? `${surname(villain.name)} double sinks ${club}`
+      : pick([`${club} beaten by ${opp}`, `${opp} too strong for ${club}`]);
+    intro = `${villain ? `${villain.name} ${villain.goals >= 3 ? "scored a hat-trick" : villain.goals === 2 ? "scored twice" : "was on target"} as ` : ""}${resultClause}${comp}${lossMeaning}.`;
+  } else {
+    headline = us === 0 ? pick([`${club} and ${opp} play out goalless draw`, `Stalemate between ${club} and ${opp}`])
+      : derby ? `Honours even in ${club} and ${opp} derby`
+      : pick([`${club} held by ${opp}`, `${club} and ${opp} share the points`]);
+    const both = ourScorers[0] && theirScorers[0] ? `${ourScorers[0].name} and ${theirScorers[0].name} were on target as ` : ourScorers[0] ? `${ourScorers[0].name} scored as ` : "";
+    intro = `${both}${resultClause}${comp}${unbeaten ? `, a result that keeps their unbeaten run going at ${num(unbeaten.n!)} matches` : winless ? `, leaving them without a win in ${num(winless.n!)}` : ""}.`;
+  }
+
+  const paras: string[] = [cap(intro)];
+
+  // ---- Context: the season, the run, the last meeting.
+  const ctx: string[] = [];
+  const league = has(facts, "league_record");
+  const h2h = has(facts, "h2h_last"), record = has(facts, "h2h_record");
+  if (isLeague && league) ctx.push(league.text);
+  if (h2h) ctx.push(revenge ? h2h.text.replace(/\.$/, `, so this was a measure of revenge.`) : h2h.text);
+  if (record) ctx.push(record.text);
+  if (!streak && !ended && !unbeaten && !lossRun && !runOver && !winless && context.form.length >= 3) {
+    ctx.push(`Their recent form reads ${context.form.split("").join("-")}.`);
+  }
+  const story = context.storylines.find((s) => s.includes("title talk") || s.includes("relegation zone"));
+  if (story && event.date >= (save.currentDate ?? "")) ctx.push(story.replace(/^Currently/, `${club} are currently`));
+  if (ctx.length) paras.push(ctx.map((t, i) => (i ? deClub(t, club) : t)).join(" "));
+
+  // ---- How it was won or lost: the numbers as evidence.
+  if (ourStats && theirStats) {
+    const dominant = ourStats.shots >= theirStats.shots + 5;
+    const outplayed = theirStats.shots >= ourStats.shots + 5;
+    const xgEdge = ourStats.xg - theirStats.xg;
+    let s = "";
+    if (result === "W" && xgEdge < -0.4) s = `It was not a victory built on control. ${opp} created the better chances, ${theirStats.xg.toFixed(1)} expected goals to ${ourStats.xg.toFixed(1)}, and ${club} had to be clinical with what came their way.`;
+    else if (result === "L" && xgEdge > 0.4) s = `The scoreline was harsh on ${club}, who created chances worth ${ourStats.xg.toFixed(1)} expected goals to ${opp}'s ${theirStats.xg.toFixed(1)} but could not make them count.`;
+    else if (result === "D" && Math.abs(xgEdge) > 0.6) s = xgEdge > 0 ? `${club} will feel this was two points dropped: they had ${ourStats.shots} shots to ${theirStats.shots} and an expected-goals edge of ${ourStats.xg.toFixed(1)} to ${theirStats.xg.toFixed(1)}.` : `${club} may be the happier side. ${opp} had the better of the chances, ${theirStats.xg.toFixed(1)} expected goals to ${ourStats.xg.toFixed(1)}.`;
+    else if (dominant) s = `${club} were on top for long spells, out-shooting ${opp} ${ourStats.shots} to ${theirStats.shots} with ${ourStats.possession}% of the ball.`;
+    else if (outplayed) s = `${opp} had the better of the play, with ${theirStats.shots} shots to ${club}'s ${ourStats.shots}${theirStats.possession > 55 ? ` and ${theirStats.possession}% possession` : ""}.`;
+    else s = `It was an even contest for much of the match. ${club} had ${ourStats.possession}% of the ball and ${ourStats.shots} shots, ${num(ourStats.onTarget)} of them on target, against ${theirStats.shots} for ${opp}.`;
+    const extra: string[] = [];
+    if (ourStats.clearCut >= 3) extra.push(`They carved out ${num(ourStats.clearCut)} clear-cut chances${ourStats.clearCut > us + 1 ? ", and could have won by more" : ""}.`);
+    if (ourStats.woodwork) extra.push(`${club} also hit the woodwork ${times(ourStats.woodwork)}.`);
+    if (theirStats.woodwork) extra.push(`${opp} struck the frame of the goal ${times(theirStats.woodwork)}.`);
+    const xgHigh = has(facts, "xg_high");
+    if (xgHigh) extra.push(xgHigh.text);
+    paras.push([s, ...extra.slice(0, 2).map((t) => (s.startsWith(opp) ? t : deClub(t, club)))].join(" "));
+  } else if (m.keyEvents && !m.ratings?.length) {
+    paras.push(m.keyEvents);
+  }
+  if (m.tacticalContext) paras.push(`Tactically, ${m.tacticalContext.charAt(0).toLowerCase()}${m.tacticalContext.slice(1)}`);
+
+  // ---- The standout player, with his season.
+  const star = heroName ?? ourBest?.name;
+  if (star) {
+    const line = ours.find((p) => p.name === star);
+    const pf = forPlayer(facts, star);
+    const bits: string[] = [];
+    const goalBit = line?.goals ? (line.goals >= 3 ? "a hat-trick" : line.goals === 2 ? "two goals" : us === 1 && result === "W" ? "the only goal" : "a goal") : null;
+    const assistBit = line?.assists ? (line.assists === 1 ? "an assist" : `${num(line.assists)} assists`) : null;
+    const contribution = [goalBit, assistBit].filter(Boolean).join(" and ");
+    const isPotm = m.playerOfTheMatch === star;
+    const isBest = isPotm || ourBest?.name === star;
+    if (line?.rating != null && !isBest && contribution) {
+      bits.push(`${star} led the way with ${contribution}, and was rated ${rating(line.rating)}.`);
+    } else if (line?.rating != null) {
+      bits.push(isPotm
+        ? `${star} was the outstanding player on the pitch, rated ${rating(line.rating)}${contribution ? `, and finished with ${contribution}` : ""}.`
+        : `${star} was ${club}'s best performer, rated ${rating(line.rating)}${contribution ? `, and finished with ${contribution}` : ""}.`);
+    } else if (contribution) bits.push(`${star} finished with ${contribution}.`);
+    for (const f of pf.filter((f) => f.kind !== "hat_trick").slice(0, 2)) bits.push(pronoun(f.text, star));
+    if (line?.on != null) bits.push(`He had come off the bench after ${line.on} minutes.`);
+    if (bits.length) paras.push(bits.join(" "));
+  }
+  const starPara = paras.length - 1;
+
+  // ---- The supporting cast.
+  const others: string[] = [];
+  const potmOurs = potm && potm.side === side && potm.name !== star && potm.rating != null ? potm : null;
+  if (potmOurs) {
+    const best = facts.find((f) => f.player === potmOurs.name && f.kind === "player_best_rating");
+    const did = potmOurs.assists ? ` set up ${potmOurs.assists === 1 ? "a goal" : `${num(potmOurs.assists)} goals`} and` : "";
+    others.push(`${potmOurs.name}${did} was the highest-rated player on the pitch at ${rating(potmOurs.rating)}${best ? ", his best of the season" : ""}.`);
+  }
+  const otherScorers = ourScorers.filter((s) => s.name !== star);
+  if (otherScorers.length) others.push(`${listing(otherScorers.map((s) => `${s.name}${s.goals > 1 ? ` (${num(s.goals)})` : ""}`))} also scored for ${club}${otherScorers.some((s) => s.sub) ? `, ${otherScorers.filter((s) => s.sub).map((s) => s.name).join(" and ")} after coming on as a substitute` : ""}.`);
+  const creators = ours.filter((p) => p.assists > 0 && p.name !== star && p.name !== potmOurs?.name);
+  if (creators.length) others.push(`${listing(creators.map((p) => p.name))} ${creators.length === 1 ? `provided ${creators[0].assists > 1 ? `${num(creators[0].assists)} assists` : "an assist"}` : "chipped in with assists"}.`);
+  for (const f of facts.filter((f) => f.player && f.player !== star && f.player !== potmOurs?.name && f.kind !== "opp_potm" && f.kind !== "player_average").slice(0, 2)) others.push(f.text);
+  if (m.redCards?.length) others.push(`${listing(m.redCards)} ${m.redCards.length === 1 ? "was" : "were"} sent off.`);
+  if (m.injuries?.length) others.push(`There was a worry for ${club} as ${listing(m.injuries)} picked up ${m.injuries.length === 1 ? "an injury" : "injuries"}.`);
+  // A short supporting-cast note reads better as the end of the star's paragraph.
+  if (others.length) {
+    const text = others.join(" ");
+    if (star && text.length + paras[starPara].length < 380) paras[starPara] += ` ${text}`;
+    else paras.push(text);
+  }
+
+  // ---- The other side.
+  const oppBits: string[] = [];
+  const unnamed = theirScorers.filter((x) => !intro.includes(x.name));
+  if (result !== "L" && unnamed.length) oppBits.push(`${listing(unnamed.map((s) => s.name))} scored for ${opp}.`);
+  const oppPotm = has(facts, "opp_potm");
+  if (oppPotm) oppBits.push(oppPotm.text + (theirBest ? ` ${surname(theirBest.name)} was rated ${rating(theirBest.rating)}.` : ""));
+  else if (theirBest && theirBest.rating != null && theirBest.rating >= 7) oppBits.push(`${theirBest.name} was the pick of the ${opp} side, rated ${rating(theirBest.rating)}.`);
+  if (oppBits.length) {
+    const text = oppBits.join(" ");
+    if (text.length < 90 && paras.length > 2) paras[paras.length - 1] += ` ${text}`;
+    else paras.push(text);
+  }
+
+  // ---- Records and the manager.
+  const recordBits = ["most_goals", "clean_sheet", "clean_sheet_first", "failed_to_score", "venue_record"].map((k) => has(facts, k)?.text).filter(Boolean) as string[];
+  if (biggest && !intro.includes("biggest")) recordBits.unshift(biggest.text);
+  if (heaviest && !lossMeaning.includes("heaviest")) recordBits.unshift(heaviest.text);
+  if (recordBits.length) paras.push(recordBits.slice(0, 3).map((t, i) => (i ? deClub(t, club) : t)).join(" "));
+  if (m.managerComments) paras.push(`"${m.managerComments.trim().replace(/[.!?]+$/, "")}," said ${mgr} afterwards.`);
+
+  // ---- What next.
+  const close =
+    result === "W" ? pick([`The challenge for ${mgr} now is to keep the momentum going.`, `It was the kind of performance ${mgrSurname} will want to bottle.`, `${club} will hope this is the platform for a strong run.`])
+    : result === "L" ? pick([`${mgr} will want a quick response.`, `The inquest will be short, because there is no time to dwell on it.`, `How ${club} respond will say a lot about this group.`])
+    : pick([`A point apiece, and plenty for ${mgrSurname} to think about.`, `${club} will take the point and move on.`]);
+  paras.push(context.next ? `${close} Next up is ${context.next}.` : close);
+
+  const subheadline =
+    streak ? `${mgr}'s side make it ${num(streak.n!)} wins in a row`
+    : ended ? `A first win in ${num(ended.n! + 1)} matches lifts the mood`
+    : unbeaten && result !== "L" ? `The unbeaten run now stands at ${num(unbeaten.n!)} matches`
+    : runOver ? `A ${runOver.n}-match unbeaten run comes to an end`
+    : lossRun ? `${num(lossRun.n!).replace(/^./, (c) => c.toUpperCase())} defeats in a row and questions for ${mgrSurname}`
+    : derby ? (result === "W" ? "Bragging rights stay with the home supporters" : result === "L" ? "A painful afternoon for the travelling and home faithful alike" : "Neither side can claim the bragging rights")
+    : result === "W" ? `${mgrSurname}'s side get the job done against ${opp}`
+    : result === "L" ? `${opp} leave ${club} with plenty to think about`
+    : `A point apiece, and questions on both sides`;
+
+  return { headline, subheadline, body: paras.join("\n\n"), category: "Match Report", tags: Array.from(new Set([...(star ? [star] : []), ...event.players, opp])).slice(0, 5) };
+}
+
+// ---- Transfers ----------------------------------------------------------------
+
+function transferStory(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event, context } = req;
+  const t = event.transfer!;
+  const club = save.clubName;
+  const facts = context.facts ?? [];
+  const arriving = t.toClub === club;
+  const loan = t.contract === "Loan";
+  const fee = fmtFee(t.fee);
+  const who = [t.age ? `${t.age}-year-old` : null, t.position ?? null].filter(Boolean).join(" ");
+  const value = /market value is (.+?)\.(?:\s|$)/.exec(event.description ?? "")?.[1];
+  const sur = surname(t.player);
+  const paras: string[] = [];
+  let headline: string, subheadline: string;
+
+  if (t.status === "Completed") {
+    if (arriving) {
+      headline = loan ? `${club} bring in ${t.player} on loan from ${t.fromClub}` : fee ? `${club} sign ${t.player} from ${t.fromClub} for ${fee}` : pick([`${club} complete signing of ${t.player}`, `${t.player} joins ${club} from ${t.fromClub}`]);
+      subheadline = `${who ? `The ${who}` : sur} is ${save.managerName}'s latest addition`;
+      paras.push(`${club} have ${loan ? "signed" : "completed the signing of"} ${who ? `${who} ` : ""}${t.player} from ${t.fromClub}${loan ? " on loan" : fee ? ` for ${fee}` : " for an undisclosed fee"}.`);
+    } else {
+      headline = loan ? `${t.player} leaves ${club} on loan to ${t.toClub}` : fee ? `${t.player} completes ${fee} move to ${t.toClub}` : pick([`${t.player} leaves ${club} for ${t.toClub}`, `${club} sell ${t.player} to ${t.toClub}`]);
+      subheadline = loan ? `${sur} heads out for regular football` : `${save.managerName} has a gap to fill`;
+      paras.push(`${t.player} has left ${club} to join ${t.toClub}${loan ? " on loan" : fee ? ` in a deal worth ${fee}` : ", with the fee undisclosed"}.`);
+    }
+    const profile: string[] = [];
+    if (value) profile.push(`${sur} is valued at around €${value}${arriving ? ", which gives an idea of the level the club are now shopping at" : ""}.`);
+    const count = has(facts, arriving ? "arrival_count" : "departure_count");
+    if (count) profile.push(count.text);
+    if (profile.length) paras.push(profile.map((x, i) => (i ? pronoun(x, t.player) : x)).join(" "));
+    const season = has(facts, "player_season");
+    if (arriving) {
+      paras.push(`${t.position ? `As a ${t.position}, ${sur}` : sur} gives ${save.managerName} another option in a squad that ${save.style ? `plays ${save.style.toLowerCase()} football` : "is still being shaped"}${context.form ? `, and arrives with recent form reading ${context.form.split("").join("-")}` : ""}.`);
+    } else if (season) {
+      paras.push(`${pronoun(season.text, t.player).replace(" has made ", " made ")} ${club} will have to replace that contribution.`);
+    } else {
+      paras.push(`${club} will now have to cope without him, and ${save.managerName} faces questions over how the gap is filled.`);
+    }
+  } else {
+    // Bids, talks, interest.
+    const buyer = t.toClub, seller = t.fromClub;
+    const ours = seller === club;
+    headline = t.status === "Bid" ? `${buyer} make ${fee ? `${fee} ` : ""}bid for ${t.player}` : t.status === "Negotiating" ? `${buyer} in talks over ${t.player}` : t.status === "Rejected" ? `${seller} reject ${buyer} offer for ${t.player}` : `${buyer} monitoring ${t.player}`;
+    subheadline = ours ? `${club} face a fight to keep ${sur}` : `${club} move for ${sur}`;
+    paras.push(pick([
+      `${buyer} have ${t.status === "Bid" ? `made a ${fee ? `${fee} ` : ""}bid for` : t.status === "Negotiating" ? "opened talks over" : "registered an interest in"} ${seller}'s ${t.player}, The Touchline understands.`,
+      `${t.player} is the subject of ${t.status === "Bid" ? `a ${fee ? `${fee} ` : ""}bid` : "serious interest"} from ${buyer}, sources close to ${seller} have confirmed.`,
+    ]));
+    const season = has(facts, "player_season");
+    if (season) paras.push(`${season.text} ${ours ? `Losing him would leave a hole in ${save.managerName}'s plans.` : "That is the kind of output that has caught the eye."}`);
+    else if (event.description) paras.push(event.description);
+    paras.push(ours ? `Whether ${club} are willing to sell, and at what price, will decide how quickly this moves.` : `Whether ${seller} are willing to do business is the next question.`);
+  }
+
+  if (event.description && t.status === "Completed" && !/Fee undisclosed|market value/.test(event.description)) paras.push(event.description);
+  const callback = context.relevantEvents.find((e) => e.id !== event.id && e.players.includes(t.player));
+  if (callback) paras.push(`It is not the first time ${sur} has been in the headlines: in ${new Date(`${callback.date}T12:00:00Z`).toLocaleDateString("en-GB", { month: "long" })} the story was ${callback.title.charAt(0).toLowerCase()}${callback.title.slice(1)}.`);
+  if (context.next) paras.push(`${club}'s next match is ${context.next}.`);
+  return { headline, subheadline, body: paras.join("\n\n"), category: "Transfer News", tags: [t.player, t.fromClub, t.toClub].filter((x, i, a) => a.indexOf(x) === i) };
+}
+
+// ---- Injuries -------------------------------------------------------------------
+
+function injuryStory(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event, context } = req;
+  const facts = context.facts ?? [];
+  const player = event.players[0] ?? "A first-team player";
+  const sur = surname(player);
+  const club = save.clubName;
+  const severity = /has (a slight|a minor|a moderate|a serious|an) injury/.exec(event.description ?? "")?.[1]?.replace(/^an?\s?/, "") || "";
+  const kind = /\(([^)]+)\)/.exec(event.description ?? "")?.[1];
+  const where = /in training/.test(event.title) ? " in training" : /during a match/.test(event.title) ? " during a match" : "";
+  const serious = severity === "serious";
+  const headline = serious ? pick([`Blow for ${club} as ${sur} suffers serious injury`, `${club} sweat on ${sur} after serious injury`]) : pick([`${club} without ${sur} after ${kind ?? "injury"}`, `Injury setback for ${club}'s ${sur}`]);
+  const subheadline = serious ? `${save.managerName} faces a spell without one of his players` : `${sur} is set for a spell on the sidelines`;
+  const paras = [`${club} will be without ${player} after he suffered ${kind ? `a ${kind}` : "an injury"}${where}${severity ? `, an injury described as ${severity}` : ""}.`];
+  const season = has(facts, "player_season");
+  if (season) paras.push(`${pronoun(season.text, player)} ${serious ? "His absence will be felt." : "The hope is that he is back sooner rather than later."}`);
+  const count = has(facts, "injury_count");
+  if (count) paras.push(`${count.text} ${save.managerName}'s squad is being tested.`);
+  if (context.next) paras.push(`Next up for ${club} is ${context.next}${serious ? `, and ${sur} will play no part` : `, which may come too soon for ${sur}`}.`);
+  return { headline, subheadline, body: paras.join("\n\n"), category: "Injury Update", tags: [player, club] };
+}
+
+// ---- Season round-up --------------------------------------------------------------
+
+function roundUp(req: GenerateArticleRequest): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event, context } = req;
+  const facts = context.facts ?? [];
+  const club = save.clubName;
+  const d = event.description ?? "";
+  const position = /are (\d+\w\w) of (\d+) in the ([^.]+?) with (\d+) points? from (\d+) match/.exec(d);
+  const scorers = /Top scorers: ([^.]+)\./.exec(d)?.[1];
+  const creators = /Most assists: ([^.]+)\./.exec(d)?.[1];
+  const rated = /Best average ratings: ([^.]+?)\.(?:\s|$)/.exec(d)?.[1];
+  const keyPlayers = /Key players by ability: (.+)\.$/.exec(d)?.[1];
+  const top = scorers?.split(", ")[0];
+  const paras: string[] = [];
+  const pos = position ? Number(position[1].replace(/\D/g, "")) : save.leaguePosition;
+  const verdict = pos <= 2 ? "a title challenge" : pos <= Math.ceil(save.leagueSize / 3) ? "a season of real promise" : pos >= save.leagueSize - 2 ? "a fight for survival" : "a season still searching for direction";
+  paras.push(position
+    ? `${club} are ${position[1]} in the ${position[3]} after ${position[5]} matches, with ${position[4]} points, and under ${save.managerName} this is shaping up as ${verdict}.`
+    : `${club}'s season under ${save.managerName} is shaping up as ${verdict}.`);
+  const rec = has(facts, "season_record");
+  const recBits = [rec?.text, has(facts, "season_venue")?.text].filter(Boolean);
+  if (context.form) recBits.push(`Their last ${num(context.form.length)} results read ${context.form.split("").join("-")}.`);
+  if (recBits.length) paras.push(recBits.join(" "));
+  const best = [has(facts, "season_best_win")?.text, has(facts, "season_worst_defeat")?.text].filter(Boolean);
+  if (best.length) paras.push(best.join(" "));
+  if (scorers) paras.push(`The goals have come mainly from ${top?.replace(/ (\d+)$/, " ($1)")}${scorers.split(", ").length > 1 ? `, with ${listing(scorers.split(", ").slice(1).map((s) => s.replace(/ (\d+)$/, " ($1)")))} behind him` : ""}.${creators ? ` The chief creators: ${listing(creators.split(", ").map((s) => s.replace(/ (\d+)$/, " ($1)")))}.` : ""}`);
+  if (rated) paras.push(`On consistency, the best average ratings belong to ${listing(rated.split(", "))}.`);
+  if (keyPlayers) paras.push(`The core of the squad: ${keyPlayers}.`);
+  for (const s of context.storylines.slice(0, 2)) paras.push(s);
+  if (context.next) paras.push(`Next up is ${context.next}.`);
+  return {
+    headline: pos <= 2 ? `${club} in the hunt: the season so far` : pos >= save.leagueSize - 2 ? `${club} in a fight: the season so far` : `${club}'s season so far: ${position?.[1] ?? "a work in progress"}`,
+    subheadline: `Where ${save.managerName}'s side stand, who is delivering and what the numbers say`,
+    body: paras.join("\n\n"),
+    category: "Analysis",
+    tags: [club, ...(top ? [top.replace(/ \d+$/, "")] : [])],
+  };
+}
+
+// ---- Everything else ----------------------------------------------------------------
+
+function pressStory(req: GenerateArticleRequest): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event } = req;
+  const club = save.clubName;
+  // description: `${manager} (style) on "question": "answer"`
+  const m = event.description?.match(/\((\w+)\) on "([\s\S]*?)": "([\s\S]*)"$/);
+  const mgrSur = surname(save.managerName);
+  if (!m) return { headline: event.title, subheadline: `${club} manager faces the media`, body: `${event.title}.`, category: "Breaking News", tags: [club] };
+  const [, style, question, answer] = m;
+  const firstLine = answer.split(/(?<=[.!?])\s/)[0].replace(/[.!?]$/, "");
+  const verb: Record<string, string> = { aggressive: "hits back", honest: "opens up", humorous: "laughs off the pressure", defensive: "defends his squad", diplomatic: "keeps his counsel" };
+  return {
+    headline: `${mgrSur} ${verb[style] ?? "speaks"}: "${firstLine.length > 70 ? firstLine.slice(0, 67) + "..." : firstLine}"`,
+    subheadline: `${club} manager faces the media`,
+    body: [`${save.managerName} was asked: "${question}"`, `"${answer}" he told reporters.`].join("\n\n"),
+    category: "Breaking News",
+    tags: [club, ...event.players],
+  };
+}
+
+function genericStory(req: GenerateArticleRequest): Omit<ArticleDraft, "journalist" | "publication"> {
+  const { save, event, context } = req;
+  const category: ArticleCategory = event.type === "trophy" || event.type === "promotion" ? "Feature" : event.type === "milestone" ? "Analysis" : event.type === "appointment" ? "Club Statement" : "Breaking News";
+  const paras = [`${event.title}.${event.description ? ` ${event.description}` : ""}`];
+  const facts = (context.facts ?? []).map((f) => f.text);
+  if (facts.length) paras.push(facts.slice(0, 3).join(" "));
+  if (context.storylines.length) paras.push(context.storylines.slice(0, 2).join(" "));
+  if (context.next) paras.push(`Next up for ${save.clubName} is ${context.next}.`);
+  return { headline: event.title, subheadline: event.description?.split(/(?<=[.!?])\s/)[0] ?? `The latest from ${save.clubName}`, body: paras.join("\n\n"), category, tags: Array.from(new Set([...event.players, ...event.clubs])).slice(0, 5) };
+}
+
+export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
+  const { event } = req;
+  const seed = hash(event.id + event.title) + (req.variant ?? 0) * 7919;
+  const pick = chooser(seed);
+  const draft =
+    event.match ? matchReport(req, pick)
+    : event.transfer ? transferStory(req, pick)
+    : event.type === "injury" ? injuryStory(req, pick)
+    : event.type === "milestone" && event.title.startsWith("Season so far") ? roundUp(req)
+    : event.type === "press_conference" ? pressStory(req)
+    : genericStory(req);
+  return { ...draft, journalist: pick(JOURNALISTS), publication: pick(PUBS) };
+}
+

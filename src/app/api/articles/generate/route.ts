@@ -10,7 +10,8 @@ import { aiFailed, requireUser } from "@/lib/api";
 const Body = z.object({
   save: z.object({ clubName: z.string(), managerName: z.string(), league: z.string() }).passthrough(),
   event: z.object({ id: z.string(), type: z.string(), title: z.string(), date: z.string() }).passthrough(),
-  context: z.object({ storylines: z.array(z.string()), relevantEvents: z.array(z.any()), form: z.string(), streak: z.string().nullable() }),
+  context: z.object({ storylines: z.array(z.string()), relevantEvents: z.array(z.any()), form: z.string(), streak: z.string().nullable(),
+    insights: z.array(z.string()).optional(), facts: z.array(z.object({ kind: z.string(), text: z.string(), n: z.number().optional(), player: z.string().optional() })).optional(), next: z.string().nullable().optional() }),
   angle: z.enum(["news", "match_report", "transfer", "analysis", "opinion"]).optional(),
   variant: z.number().int().min(0).max(20).optional(),
 });
