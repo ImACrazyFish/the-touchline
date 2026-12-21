@@ -32,9 +32,10 @@ export function SyncWithFm() {
       const input: SaveInput = { ...stripMeta(s), season: fresh.season, currentDate: fresh.currentDate, leaguePosition: fresh.leaguePosition, leagueSize: fresh.leagueSize, wageBudget: fresh.wageBudget, transferBudget: fresh.transferBudget, style: fresh.style };
       const res = await importFmSave(summary, input, knownNames(summary).competitions, { intoSaveId: s.id, onProgress: setProgress });
       toast("success", res.added
-        ? `${res.added} new ${res.added === 1 ? "event" : "events"} from FM.${res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : ""}`
+        ? `${res.added} new ${res.added === 1 ? "event" : "events"} from FM.${res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : ""}${res.review ? ` Your ${res.review} Year in Review is ready.` : ""}`
         : "Already up to date with your save.");
-      if (res.stories) router.push("/newsroom");
+      if (res.review) router.push("/year-in-review");
+      else if (res.stories) router.push("/newsroom");
     } catch (err) {
       toast("error", (err as Error).message);
     } finally {

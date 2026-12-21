@@ -80,11 +80,11 @@ export default function ImportSavePage() {
       rememberNames(summary, inputForSave, names);
       const res = await importFmSave(summary, inputForSave, names, { intoSaveId: into, autoWrite, onProgress: setProgress });
       await rememberFile(res.save.id, handle.current);
-      const stories = res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : "";
+      const stories = res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.${res.review ? ` Your ${res.review} Year in Review is ready.` : ""}` : "";
       toast("success", into
         ? `${res.save.name} is up to date: ${res.added} new ${res.added === 1 ? "event" : "events"}.${stories}`
         : `${res.save.clubName} imported with ${res.added} events and ${res.fixtures} upcoming fixtures.${stories}`);
-      router.push(res.stories ? "/newsroom" : "/");
+      router.push(res.review ? "/year-in-review" : res.stories ? "/newsroom" : "/");
     } catch (err) {
       toast("error", (err as Error).message);
     } finally {

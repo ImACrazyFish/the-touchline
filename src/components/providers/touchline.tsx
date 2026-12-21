@@ -11,6 +11,7 @@ import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
 import { PRESS_KIND_LABEL } from "@/lib/ai/media";
 import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
+import { buildYearReview, reviewEventFor, reviewEventInput, seasonLabel, seasonsDueForReview } from "@/lib/review/year-review";
 import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, PressConference, PressExchange, PressKind, PressQuestion, ResponseStyle, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
 import { useToast } from "./toast";
 
@@ -45,7 +46,9 @@ interface TouchlineState {
   importFmSave(
     summary: FmSaveSummary, input: SaveInput, names: CompetitionNames,
     opts?: { intoSaveId?: string; autoWrite?: boolean; onProgress?: (text: string) => void },
-  ): Promise<{ save: Save; added: number; fixtures: number; stories: number }>;
+  ): Promise<{ save: Save; added: number; fixtures: number; stories: number; review?: string }>;
+  /** Write (or rewrite) the Year in Review for the season that starts in `year`. */
+  writeYearReview(year: number, onProgress?: (text: string) => void): Promise<SaveEvent>;
   updateSave(patch: Partial<SaveInput>): Promise<void>;
   deleteSave(id: string): Promise<void>;
   addEvent(input: SaveEventInput): Promise<SaveEvent>;
@@ -199,6 +202,44 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     return written;
   };
 
+  /**
+   * Year in Review: anchor the season in the history with one milestone event dated 1 July,
+   * then file the long-form verdict, the player report card and the fans' end-of-season feed.
+   */
+  const produceYearReview = async (target: Save, history: SaveEvent[], year: number, onProgress?: (t: string) => void) => {
+    const review = buildYearReview(target, history, year);
+    const input = reviewEventInput(target, review);
+    const old = reviewEventFor(history, year);
+    if (old) {
+      // A rewrite replaces the earlier pieces, so the review never shows two verdicts.
+      const [oldArticles, oldFeeds] = await Promise.all([store.listArticles(target.id), store.listFanFeeds(target.id)]);
+      await Promise.all([
+        ...oldArticles.filter((a) => a.eventId === old.id).map((a) => store.deleteArticle(a.id)),
+        ...oldFeeds.filter((f) => f.eventId === old.id).map((f) => store.deleteFanFeed(f.id)),
+        store.deleteEvent(old.id),
+      ]);
+    }
+    const ev = await store.addEvent(target.id, input);
+    const ctx = buildStoryContext(target, history.filter((h) => h.date <= ev.date && h.id !== old?.id), ev);
+    onProgress?.(`Writing the ${review.label} Year in Review`);
+    let written = 0;
+    try {
+      const out = await aiPost<{ verdict: ArticleDraft; reportCard: ArticleDraft; source: Article["source"] }>("/api/review/write", { save: target, review, context: ctx });
+      for (const draft of [out.verdict, out.reportCard]) {
+        await store.addArticle(target.id, { ...draft, eventId: ev.id, publishedAt: ev.date, source: out.source });
+        written++;
+      }
+    } catch { /* the page still shows the numbers */ }
+    onProgress?.("Gathering the fans' verdict on the season");
+    try {
+      const rec = review.record;
+      const moods: FanMood[] = rec.won / Math.max(1, rec.played) >= 0.5 ? ["Happy", "Optimistic", "Sarcastic", "Worried"] : ["Angry", "Worried", "Sarcastic", "Optimistic"];
+      const { posts, source } = await aiPost<{ posts: FanPost[]; source: "ai" | "demo" }>("/api/fans/generate", { save: target, context: ctx, topic: ev, moods, count: 12 });
+      await store.addFanFeed(target.id, { eventId: ev.id, topic: `The ${review.label} season`, posts, source });
+    } catch { /* fans can wait */ }
+    return { event: ev, written };
+  };
+
   const value: TouchlineState = {
     ready: ready || needsAuth,
     mode: store.mode,
@@ -301,14 +342,30 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       const created = await store.addEvents(target.id, fresh);
       await store.replaceFixtures(target.id, plan.fixtures);
       let stories = 0;
+      let review: string | undefined;
       if (autoWrite && created.length) {
-        const history = await store.listEvents(target.id);
+        let history = await store.listEvents(target.id);
         stories = await writeNewsroom(target, history, created, onProgress);
+        // Passing 1 July closes a season: write its Year in Review (only the newest, once).
+        const due = seasonsDueForReview(target, history)[0];
+        if (due !== undefined) {
+          history = await store.listEvents(target.id);
+          const out = await produceYearReview(target, history, due, onProgress);
+          stories += out.written;
+          review = seasonLabel(due);
+        }
       }
       window.localStorage.setItem(ACTIVE_KEY, target.id);
       setActiveId(target.id);
       await loadSaveData(target.id);
-      return { save: target, added: created.length, fixtures: plan.fixtures.length, stories };
+      return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
+    },
+    async writeYearReview(year, onProgress) {
+      if (!save) throw new Error("No active save.");
+      const history = await store.listEvents(save.id);
+      const { event } = await produceYearReview(save, history, year, onProgress);
+      await loadSaveData(save.id);
+      return event;
     },
     async updateSave(patch) {
       if (!save) return;
