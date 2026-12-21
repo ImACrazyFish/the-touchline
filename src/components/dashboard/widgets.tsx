@@ -82,14 +82,14 @@ export function LatestNews() {
               <Badge tone="green">{lead.category}</Badge>
               <h3 className="headline mt-3 text-2xl font-semibold text-chalk group-hover:underline decoration-pitch-400 decoration-1 underline-offset-4 md:text-[1.7rem]">{lead.headline}</h3>
               <p className="mt-2 line-clamp-2 text-sm text-fog">{lead.subheadline}</p>
-              <p className="mt-3 text-xs text-mist">{lead.journalist} · {lead.publication} · {shortDate(lead.publishedAt)}</p>
+              <p className="mt-3 text-xs text-mist">{lead.journalist} · {lead.publication} · {shortDate(lead.publishedAt)} · {lead.source === "ai" ? "AI-written" : "Desk writer"}</p>
             </div>
           </Link>
           <ul className="divide-y divide-line md:col-span-2">
             {rest.slice(0, 4).map((a) => (
               <li key={a.id}>
                 <Link href={`/newsroom/${a.id}`} className="group block px-5 py-4 transition-colors hover:bg-panel-2">
-                  <p className="kicker !text-[0.6rem] !text-fog">{a.category} · {shortDate(a.publishedAt)}</p>
+                  <p className="kicker !text-[0.6rem] !text-fog">{a.category} · {shortDate(a.publishedAt)} · {a.source === "ai" ? "AI" : "Desk"}</p>
                   <h4 className="headline mt-1 text-[1.05rem] font-medium leading-snug text-chalk group-hover:text-pitch-100">{a.headline}</h4>
                   <p className="mt-1 text-xs text-mist">{a.publication}</p>
                 </Link>

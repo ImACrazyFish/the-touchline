@@ -62,12 +62,18 @@ interface TouchlineState {
   generateDraft(event: SaveEvent, opts?: { angle?: ArticleAngle; variant?: number }): Promise<{ draft: ArticleDraft; source: Article["source"] }>;
   publishArticle(draft: ArticleDraft, meta: { event?: SaveEvent; source: Article["source"] }): Promise<Article>;
   updateArticle(id: string, patch: Partial<Article>): Promise<void>;
+  /** Can this story be rewritten by the AI from its event? (Chapters and reviews have their own writers.) */
+  canRewrite(article: Article): boolean;
+  /** Rewrite a built-in-writer story with the AI. Resolves false when the AI wasn't available. */
+  rewriteWithAI(article: Article): Promise<boolean>;
   deleteArticle(id: string): Promise<void>;
   resetDemo(): Promise<void>;
   signOut(): Promise<void>;
 }
 
 const Ctx = createContext<TouchlineState | null>(null);
+
+const REWRITABLE = new Set<SaveEvent["type"]>(["match_result", "signing", "sale", "transfer_rumour", "injury", "trophy", "relegation", "milestone"]);
 
 export function TouchlineProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
@@ -467,6 +473,33 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async updateArticle(id, patch) {
       const a = await store.updateArticle(id, patch);
       setArticles((x) => x.map((y) => (y.id === id ? a : y)));
+    },
+    canRewrite(article) {
+      const ev = events.find((e) => e.id === article.eventId);
+      return Boolean(ev && REWRITABLE.has(ev.type) && !(ev.type === "milestone" && !ev.externalKey?.startsWith("fm:snapshot")));
+    },
+    async rewriteWithAI(article) {
+      if (!save) throw new Error("No active save.");
+      const event = events.find((e) => e.id === article.eventId);
+      if (!event) throw new Error("This story has no event to rewrite it from.");
+      const earlier = events.filter((e) => e.id !== event.id && e.date <= event.date);
+      // Rebuild the same brief the sync used, so a feature stays a feature and a report stays a report.
+      let angle: ArticleAngle = "analysis";
+      let special: Special | null | undefined;
+      if (event.type === "trophy" || event.type === "relegation") {
+        special = { kind: event.type === "relegation" ? "relegation" : event.externalKey?.startsWith("fm:title") ? "title" : "cup_win", note: event.description ?? event.title } as Special;
+      } else if (event.type === "match_result") {
+        special = article.category === "Match Report" ? null : matchSpecial(save, event, earlier);
+        angle = special ? "analysis" : "match_report";
+      } else if (event.type === "signing" || event.type === "sale" || event.type === "transfer_rumour") angle = "transfer";
+      else if (event.type === "injury") angle = "news";
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event, context: contextFor(event), angle, variant: 0, special: special ?? undefined,
+      });
+      if (source !== "ai") return false;
+      const a = await store.updateArticle(article.id, { ...draft, source: "ai" });
+      setArticles((x) => x.map((y) => (y.id === article.id ? a : y)));
+      return true;
     },
     async deleteArticle(id) {
       await store.deleteArticle(id);

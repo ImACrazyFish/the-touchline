@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Check, Link2, PenLine, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Link2, PenLine, Sparkles, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -10,18 +10,20 @@ import { ArticleCard } from "@/components/newsroom/article-card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { Badge, EmptyState } from "@/components/ui/panel";
+import { WriterBadge } from "@/components/ui/writer-badge";
 import { Photo, photoForCategory } from "@/components/ui/photo";
 import { date, readingTime } from "@/lib/format";
 
 export default function ArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { articles, events, updateArticle, deleteArticle } = useTouchline();
+  const { articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const a = articles.find((x) => x.id === id);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ headline: "", subheadline: "", body: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
 
   if (!a) {
     return (
@@ -50,6 +52,14 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
             <Button variant="ghost" icon={<Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />} onClick={() => updateArticle(a.id, { favourite: !a.favourite })} className={a.favourite ? "!text-draw" : ""}>
               {a.favourite ? "Favourite" : "Mark favourite"}
             </Button>
+            {a.source === "demo" && !editing && canRewrite(a) && (
+              <Button variant="ghost" loading={rewriting} icon={<Sparkles className="size-4" />} onClick={async () => {
+                setRewriting(true);
+                try {
+                  if (await rewriteWithAI(a)) toast("success", "Rewritten by the AI.");
+                } catch (err) { toast("error", (err as Error).message); } finally { setRewriting(false); }
+              }}>Rewrite with AI</Button>
+            )}
             {editing ? (
               <Button icon={<Check className="size-4" />} onClick={async () => {
                 try { await updateArticle(a.id, draft); setEditing(false); toast("success", "Changes saved."); } catch (err) { toast("error", (err as Error).message); }
@@ -84,7 +94,7 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
               <span>{a.publication}</span>
               <span>{date(a.publishedAt)}</span>
               <span>{readingTime(a.body)} min read</span>
-              {a.source === "demo" && <Badge>Demo writer</Badge>}
+              <WriterBadge source={a.source} />
             </div>
             <div className="mt-8 space-y-5 font-serif text-[1.13rem] leading-[1.75] text-chalk/90 first-letter:float-left first-letter:mr-2 first-letter:font-serif first-letter:text-6xl first-letter:font-semibold first-letter:leading-[0.85] first-letter:text-pitch-300">
               {a.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}

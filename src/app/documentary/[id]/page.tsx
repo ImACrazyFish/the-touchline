@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import { useChapters } from "@/components/documentary/use-chapters";
+import { WriterBadge } from "@/components/ui/writer-badge";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Badge, EmptyState } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/panel";
 import { Photo, type PhotoKey } from "@/components/ui/photo";
 import { rewriteVariant } from "@/lib/documentary/chapters";
 import { date } from "@/lib/format";
@@ -53,7 +54,7 @@ export default function ChapterPage({ params }: { params: Promise<{ id: string }
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-y border-line py-3 text-xs text-mist">
           <span>Written by <span className="text-chalk">{a.journalist}</span> · {a.publication} · {date(a.publishedAt)}{!c.plan.complete && " · this chapter is still being written"}</span>
           <span className="flex items-center gap-2">
-            {a.source === "demo" && <Badge>Demo writer</Badge>}
+            <WriterBadge source={a.source} />
             <Button variant="ghost" loading={busy} icon={<RefreshCw className="size-4" />} onClick={async () => {
               setBusy(true);
               try {
