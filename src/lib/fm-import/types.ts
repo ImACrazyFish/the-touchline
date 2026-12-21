@@ -118,6 +118,7 @@ export interface FmSaveSummary {
     reputation: number | null;
     lastLeaguePosition: number | null;
     wageBill?: number | null;
+    finances?: { month: string; balance: number; wageBudget: number; wagePayroll: number; transferBudget: number } | null;
   } | null;
   fixtures: FmFixture[];
   table: { competitionId: number | null; competitionName: string | null; rows: FmTableRow[] } | null;

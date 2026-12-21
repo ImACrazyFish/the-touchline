@@ -311,6 +311,21 @@ def _wage_bill(save: Any, club_uid: int) -> int | None:
     return total or None
 
 
+def _finances(save: Any, club_uid: int) -> dict[str, Any] | None:
+    """The club's latest month: weekly wage budget and payroll, transfer budget left, balance.
+
+    Money is in the save's base currency, which can differ from the one the game displays.
+    """
+    rows = [r for r in save.finances() if r.club_uid == club_uid]
+    if not rows:
+        return None
+    r = max(rows, key=lambda x: x.month)
+    return {
+        "month": _iso(r.month), "balance": r.balance, "wageBudget": r.wage_budget_weekly,
+        "wagePayroll": r.wage_payroll_weekly, "transferBudget": r.transfer_budget_remaining,
+    }
+
+
 def summarise(path: str) -> str:
     c = _Collector()
     save = fmsave.open(path)
@@ -358,6 +373,7 @@ def summarise(path: str) -> str:
         result["injuries"] = c.run("injuries", lambda: _injuries(save, uid), [])
         result["names"] = c.run("names", lambda: _names(save, record, result["table"]), {"nationDbId": None, "competitionDbIds": {}})
         result["club"]["wageBill"] = c.run("wages", lambda: _wage_bill(save, uid), None)
+        result["club"]["finances"] = c.run("finances", lambda: _finances(save, uid), None)
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
         return json.dumps(result)

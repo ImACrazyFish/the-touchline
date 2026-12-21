@@ -29,7 +29,7 @@ export function SyncWithFm() {
       if (!summary.club) throw new Error("This save has no club under your management right now.");
       if (summary.club.name !== s.clubName) throw new Error(`The save file is now ${summary.club.name}, not ${s.clubName}. Import it as a new save instead.`);
       const fresh = saveInputFrom(summary, stripMeta(s));
-      const input: SaveInput = { ...stripMeta(s), season: fresh.season, currentDate: fresh.currentDate, leaguePosition: fresh.leaguePosition, leagueSize: fresh.leagueSize, wageBudget: fresh.wageBudget };
+      const input: SaveInput = { ...stripMeta(s), season: fresh.season, currentDate: fresh.currentDate, leaguePosition: fresh.leaguePosition, leagueSize: fresh.leagueSize, wageBudget: fresh.wageBudget, transferBudget: fresh.transferBudget };
       const res = await importFmSave(summary, input, knownNames(summary).competitions, { intoSaveId: s.id, onProgress: setProgress });
       toast("success", res.added
         ? `${res.added} new ${res.added === 1 ? "event" : "events"} from FM.${res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : ""}`

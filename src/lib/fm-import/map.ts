@@ -105,7 +105,7 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     currentDate: s.gameDate ?? base.currentDate,
     reputation: reputationFor(club?.reputation ?? null),
     leaguePosition: us?.position ?? club?.lastLeaguePosition ?? base.leaguePosition,
-    wageBudget: club?.wageBill ? Math.max(1000, Math.round(club.wageBill / 1000) * 1000) : base.wageBudget,
+    ...budgetsFrom(s, base),
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
 }
@@ -115,6 +115,17 @@ function leagueSizeFromFixtures(s: FmSaveSummary): number | null {
   const dates = new Set(currentLeagueDates(s));
   const opponents = new Set(s.fixtures.filter((f) => compKey(f.competitionId) === league && f.date && dates.has(f.date)).map((f) => (f.atHome ? f.away : f.home)));
   return opponents.size ? opponents.size + 1 : null;
+}
+
+/** Wage and transfer budgets from the club's latest finance month, rounded to what the form takes. */
+export function budgetsFrom(s: FmSaveSummary, base: Pick<SaveInput, "wageBudget" | "transferBudget">) {
+  const fin = s.club?.finances;
+  const weekly = fin?.wageBudget || s.club?.wageBill || 0;
+  return {
+    wageBudget: weekly ? Math.max(1000, Math.round(weekly / 1000) * 1000) : base.wageBudget,
+    // A negative figure means the budget is overspent: nothing left to spend.
+    transferBudget: fin ? Math.max(0, Math.round(fin.transferBudget / 100_000) * 100_000) : base.transferBudget,
+  };
 }
 
 const ROUND_LABEL: Record<string, string> = {

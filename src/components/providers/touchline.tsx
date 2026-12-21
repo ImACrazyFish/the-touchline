@@ -288,7 +288,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         target = await store.updateSave(intoSaveId, {
           currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
           leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom,
-          ...(input.wageBudget ? { wageBudget: input.wageBudget } : {}),
+          ...(summary.club?.finances || summary.club?.wageBill ? { wageBudget: input.wageBudget, transferBudget: input.transferBudget } : {}),
         });
         const known = new Set((await store.listEvents(intoSaveId)).map((e) => e.externalKey).filter(Boolean));
         fresh = plan.events.filter((e) => !e.externalKey || !known.has(e.externalKey));
