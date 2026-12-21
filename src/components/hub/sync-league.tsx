@@ -24,7 +24,7 @@ export function SyncLeague({ onDone }: { onDone: () => void }) {
   async function sync(active: Save) {
     if (!canRememberFiles()) return router.push("/saves/import");
     setProgress("Opening your save");
-    const failed: string[] = [];
+    const failed: { name: string; reason: string }[] = [];
     let stories = 0, added = 0, updated = 0;
     try {
       let file = await readRememberedFile(active.id);
@@ -50,11 +50,11 @@ export function SyncLeague({ onDone }: { onDone: () => void }) {
           if (!known) added++; else updated++;
           if (res.save.id !== active.id) await shareRememberedFile(active.id, res.save.id);
           stories += res.stories;
-        } catch {
-          failed.push(h.managerName ?? h.clubName);
+        } catch (err) {
+          failed.push({ name: h.managerName ?? h.clubName, reason: (err as Error).message });
         }
       }
-      if (failed.length) toast("error", `Couldn't bring in ${failed.join(" and ")}. Try again, or import them one by one.`);
+      if (failed.length) toast("error", `Couldn't bring in ${failed.map((f) => f.name).join(" and ")}: ${failed[0].reason}. Try again, or import them one by one.`);
       if (added + updated) {
         toast("success", humans.length === 1
           ? "This save has one human manager, so the league hub has nobody to compare you with yet."

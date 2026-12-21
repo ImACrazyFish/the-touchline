@@ -6,7 +6,7 @@ import { useTouchline } from "@/components/providers/touchline";
 import { Button } from "@/components/ui/button";
 import { Badge, Panel, PanelHeader } from "@/components/ui/panel";
 import type { HubMember } from "@/lib/league-hub";
-import { createLeague, leaveLeague, loadLeague, removePerson, renewInvite, stopSharing, type League } from "@/lib/league-share";
+import { createLeague, leaveLeague, loadLeague, removePerson, renewInvite, shareSave, stopSharing, type League } from "@/lib/league-share";
 
 /** Invite the other managers of a multiplayer save, and see who reads along. */
 export function ShareLeague({ members }: { members: HubMember[] }) {
@@ -67,6 +67,9 @@ export function ShareLeague({ members }: { members: HubMember[] }) {
   }
   if (!league || league.id !== leagueId) return null;
 
+  // What the others can't see or pick yet: careers not imported, and careers of yours left out of the league.
+  const absent = league.mine ? members.filter((m) => !m.save) : [];
+  const unshared = league.mine ? own.filter((m) => !m.save!.leagueId) : [];
   const link = league.code ? `${window.location.origin}/join/${league.code}` : null;
   return (
     <Panel>
@@ -96,6 +99,15 @@ export function ShareLeague({ members }: { members: HubMember[] }) {
             <Button variant="secondary" icon={<RefreshCw className="size-4" />} loading={busy === "renew"} onClick={() => run("renew", async () => { await renewInvite(league.id); await load(); }, "New link made. The old one no longer works.")}>New link</Button>
           </div>
           <p className="text-xs text-fog">Only send this to people you want in. Everyone who joins can read all shared careers, and nobody but you can change them.</p>
+        </div>
+      )}
+      {absent.length > 0 && (
+        <p className="border-b border-line px-5 py-3 text-sm text-draw">{absent.map((m) => `${m.managerName} (${m.clubName})`).join(" and ")} can&apos;t be picked by anyone who joins yet, because {absent.length === 1 ? "that career isn't" : "those careers aren't"} imported. Press Sync all managers to add {absent.length === 1 ? "it" : "them"}.</p>
+      )}
+      {unshared.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 text-sm">
+          <p className="text-draw">{unshared.map((m) => m.clubName).join(" and ")} {unshared.length === 1 ? "isn't" : "aren't"} shared with the league yet.</p>
+          <Button variant="secondary" loading={busy === "add"} onClick={() => run("add", async () => { for (const m of unshared) await shareSave(m.id, league.id); await refreshSaves(); }, "Shared. The others see it when they reload.")}>Share {unshared.length === 1 ? "it" : "them"} too</Button>
         </div>
       )}
       <ul className="divide-y divide-line">
