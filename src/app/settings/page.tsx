@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { SaveForm } from "@/components/saves/save-form";
+import { AiPanel } from "@/components/settings/ai-panel";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Crest } from "@/components/ui/crest";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
@@ -67,6 +68,8 @@ export default function SettingsPage() {
           {saves.length === 0 && <li className="px-5 py-6 text-sm text-fog">No saves yet.</li>}
         </ul>
       </Panel>
+
+      <AiPanel />
 
       {mode === "demo" && (
         <Panel>

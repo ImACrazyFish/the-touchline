@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { aiEnabled, completeJSON } from "@/lib/ai/openai";
-import { aiFailed, readJson, requireUser } from "@/lib/api";
+import { aiFallback, readJson, requireUser } from "@/lib/api";
 import { REVIEW_SYSTEM, reviewPrompt, writeDemoReview, type ReviewWriteRequest } from "@/lib/review/review-writer";
+
+// AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
+export const maxDuration = 60;
 
 // Server-side only: the OpenAI key never reaches the browser.
 
@@ -28,6 +31,6 @@ export async function POST(req: Request) {
     const out = await completeJSON(REVIEW_SYSTEM, reviewPrompt(body), Out);
     return NextResponse.json({ ...out, source: "ai" });
   } catch (err) {
-    return aiFailed(err, "Year in Review");
+    return aiFallback(err, "Year in Review", writeDemoReview(body));
   }
 }

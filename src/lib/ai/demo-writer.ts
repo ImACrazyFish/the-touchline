@@ -388,7 +388,7 @@ function injuryStory(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<
   const serious = severity === "serious";
   const headline = serious ? pick([`Blow for ${club} as ${sur} suffers serious injury`, `${club} sweat on ${sur} after serious injury`]) : pick([`${club} without ${sur} after ${kind ?? "injury"}`, `Injury setback for ${club}'s ${sur}`]);
   const subheadline = serious ? `${save.managerName} faces a spell without one of his players` : `${sur} is set for a spell on the sidelines`;
-  const paras = [`${club} will be without ${player} after he suffered ${kind ? `a ${kind}` : "an injury"}${where}${severity ? `, an injury described as ${severity}` : ""}.`];
+  const paras = [`${club} will be without ${player} after he suffered ${kind ? `a ${kind}${/strain|tear|torn|fracture|break|sprain|injur|bruis|knock|rupture|damage/i.test(kind) ? "" : " injury"}` : "an injury"}${where}${severity ? `, an injury described as ${severity}` : ""}.`];
   const season = has(facts, "player_season");
   if (season) paras.push(`${pronoun(season.text, player)} ${serious ? "His absence will be felt." : "The hope is that he is back sooner rather than later."}`);
   const count = has(facts, "injury_count");

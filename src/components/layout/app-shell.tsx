@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span>
             <strong className="font-semibold">Demo mode.</strong>{" "}
             {mode === "demo" ? "Saves are stored in this browser and use fictional sample data. " : ""}
-            {!status.ai ? "Stories are written by the built-in demo writer until an OpenAI key is added." : "AI stories are live."}
+            {!status.ai ? "Stories are written by the built-in demo writer until an AI key (GEMINI_API_KEY, free, or OPENAI_API_KEY) is added." : `AI stories are live${status.provider === "gemini" ? " (Google Gemini)" : ""}.`}
           </span>
         </div>
       )}

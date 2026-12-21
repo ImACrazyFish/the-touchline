@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { aiEnabled, completeJSON } from "@/lib/ai/openai";
-import { aiFailed, readJson, requireUser } from "@/lib/api";
+import { aiFallback, readJson, requireUser } from "@/lib/api";
 import { CHAPTER_SYSTEM, RIVALRY_SYSTEM, docPrompt, writeDemoChapter, writeDemoRivalry, type DocWriteRequest } from "@/lib/documentary/writer";
+
+// AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
+export const maxDuration = 60;
 
 // Server-side only: the OpenAI key never reaches the browser.
 
@@ -38,6 +41,6 @@ export async function POST(req: Request) {
     if (body.kind === "rivalry" && !draft.tags.includes("Rivalry")) draft.tags.unshift("Rivalry");
     return NextResponse.json({ draft, source: "ai" });
   } catch (err) {
-    return aiFailed(err, body.kind === "chapter" ? "chapter" : "rivalry feature");
+    return aiFallback(err, body.kind === "chapter" ? "chapter" : "rivalry feature", { draft: body.kind === "chapter" ? writeDemoChapter(body) : writeDemoRivalry(body) });
   }
 }

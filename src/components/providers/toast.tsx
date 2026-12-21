@@ -12,7 +12,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((kind: Kind, message: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, kind, message }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" || message.length > 90 ? 10_000 : 4200);
   }, []);
   const Icon = { success: CheckCircle2, error: AlertTriangle, info: Info };
   return (

@@ -1,6 +1,6 @@
 "use client";
 import type { Session } from "@supabase/supabase-js";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
 import { matchSpecial, type Special } from "@/lib/moments";
@@ -20,7 +20,10 @@ import { useToast } from "./toast";
 
 const ACTIVE_KEY = "touchline:active-save";
 
-interface Status { ai: boolean; database: boolean }
+interface Status { ai: boolean; database: boolean; provider?: "gemini" | "openai" | null; model?: string | null }
+
+/** Gemini's free tier allows about 15 requests a minute: keep AI calls at least this far apart. */
+const GEMINI_GAP_MS = 4_500;
 
 interface TouchlineState {
   ready: boolean;
@@ -145,14 +148,28 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   }, [loadSaveData, toast]);
 
   /** POST to one of our AI routes, with the user's token when accounts are on. */
+  const lastAiCall = useRef(0);
+  const warned = useRef(new Set<string>());
   const aiPost = useCallback(async <T,>(path: string, body: unknown): Promise<T> => {
+    // On Gemini's free tier, space the calls out so a sync of 15 stories stays inside the limit.
+    if (status.provider === "gemini") {
+      const wait = lastAiCall.current + GEMINI_GAP_MS - Date.now();
+      lastAiCall.current = Math.max(Date.now(), lastAiCall.current + GEMINI_GAP_MS);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    }
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (session) headers.Authorization = `Bearer ${session.access_token}`;
     const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+    // The AI failed and the built-in writer stepped in: say why, once per reason.
+    const w = (data as { warning?: { code: string; message: string } }).warning;
+    if (w && !warned.current.has(w.code)) {
+      warned.current.add(w.code);
+      toast("error", `AI writing unavailable, so the built-in writer was used. ${w.message}`);
+    }
     return data as T;
-  }, [session]);
+  }, [session, status.provider, toast]);
 
   /** Written documentary chapters dated up to `date`, oldest first: the save's long-term memory. */
   const chaptersBefore = (target: Save, history: SaveEvent[], arts: Article[], date: string) =>
