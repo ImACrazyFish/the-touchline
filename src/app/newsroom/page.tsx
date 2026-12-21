@@ -6,6 +6,7 @@ import { ArticleCard } from "@/components/newsroom/article-card";
 import { StoryStudio } from "@/components/newsroom/story-studio";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/panel";
+import { SyncWithFm } from "@/components/saves/fm-sync";
 
 const FILTERS = ["All", "Favourites", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
 
@@ -28,8 +29,8 @@ export default function NewsroomPage() {
       <PageHeader
         kicker="AI Newsroom"
         title="The newsroom"
-        description="Tell the press what happened in your save. Every story draws on your save's history, so storylines carry on from week to week."
-        actions={!open && <Button icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button>}
+        description="Sync with your FM save and the press writes up every new result, transfer and injury by itself. Every story draws on your save's history, so storylines carry on from week to week."
+        actions={!open && <div className="flex gap-2"><SyncWithFm /><Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button></div>}
       />
 
       <StoryStudio open={open} onClose={() => setOpen(false)} />

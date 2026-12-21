@@ -34,7 +34,8 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
     const us = home ? m.homeScore : m.awayScore;
     const them = home ? m.awayScore : m.homeScore;
     const opp = home ? m.awayTeam : m.homeTeam;
-    const lead = m.scorers?.[0]?.replace(/\s+\d.*$/, "");
+    // Ratings come best first, so the first of ours is our standout player.
+    const lead = m.ratings?.find((p) => p.side === (home ? "home" : "away"))?.name ?? m.scorers?.[0]?.replace(/\s+(\d|\().*$/, "");
     category = "Match Report";
     if (us > them) {
       headline = pick([
@@ -53,6 +54,14 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
     paras.push(
       `${m.homeTeam} ${m.homeScore}-${m.awayScore} ${m.awayTeam} was the final score in the ${m.competition}${m.scorers?.length ? `, with goals from ${m.scorers.join(", ")}` : ""}.`,
     );
+    if (m.playerOfTheMatch) {
+      const potm = m.ratings?.find((p) => p.name === m.playerOfTheMatch);
+      paras.push(`${m.playerOfTheMatch} was the standout performer${potm?.rating ? `, earning a match rating of ${potm.rating.toFixed(1)}` : ""}${potm?.goals ? ` and scoring ${potm.goals > 1 ? `${potm.goals} goals` : "once"}` : ""}${potm?.assists ? `${potm.goals ? " while also providing" : " and providing"} ${potm.assists > 1 ? `${potm.assists} assists` : "an assist"}` : ""}.`);
+    }
+    if (m.stats?.home && m.stats.away) {
+      const ours = home ? m.stats.home : m.stats.away, theirs = home ? m.stats.away : m.stats.home;
+      paras.push(`${club} had ${ours.possession}% of the ball and ${ours.shots} shots (${ours.onTarget} on target) to ${opp}'s ${theirs.shots}, with an expected-goals tally of ${ours.xg.toFixed(2)} against ${theirs.xg.toFixed(2)}.${ours.woodwork ? ` They also hit the woodwork ${ours.woodwork === 1 ? "once" : `${ours.woodwork} times`}.` : ""}`);
+    }
     if (m.keyEvents) paras.push(m.keyEvents);
     if (m.tacticalContext) paras.push(`Tactically, ${m.tacticalContext.charAt(0).toLowerCase()}${m.tacticalContext.slice(1)}`);
     if (m.redCards?.length) paras.push(`The game turned on a red card for ${m.redCards.join(" and ")}.`);
@@ -66,7 +75,7 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
       Rejected: `${t.fromClub} reject ${t.toClub} offer for ${t.player}`,
       Negotiating: `${t.toClub} in talks over ${t.player} deal`,
       Medical: `${t.player} undergoes ${t.toClub} medical`,
-      Completed: `${t.player} completes ${fmtFee(t.fee)} move to ${t.toClub}`,
+      Completed: t.contract === "Loan" ? `${t.player} joins ${t.toClub} on loan` : `${t.player} completes ${fmtFee(t.fee)} move to ${t.toClub}`,
       "Wants out": `${t.player} wants out of ${t.fromClub}`,
     };
     headline = map[t.status ?? "Interest"] ?? event.title;
@@ -77,6 +86,12 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
       `Sources close to ${t.fromClub} have confirmed the latest development in the ${t.player} story.`,
     ], seed));
     if (event.description) paras.push(event.description);
+    if (t.status === "Completed") {
+      const arriving = t.toClub === club;
+      paras.push(arriving
+        ? `${t.player}${t.position ? `, a ${t.position},` : ""} now has to prove he can make an impact under ${save.managerName}, who has been keen to strengthen the squad.`
+        : `${club} will now have to cope without ${t.player}, and ${save.managerName} faces questions over how the gap will be filled.`);
+    }
   } else if (event.type === "press_conference") {
     // description: `${manager} (style) on "question": "answer"`
     const m = event.description?.match(/\((\w+)\) on "([\s\S]*?)": "([\s\S]*)"$/);
@@ -97,8 +112,8 @@ export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
       paras.push(`${event.title}.`);
     }
   } else {
-    category = event.type === "injury" ? "Injury Update" : event.type === "trophy" || event.type === "promotion" ? "Feature" : "Breaking News";
-    subheadline = event.description ?? `The latest from ${club}`;
+    category = event.type === "injury" ? "Injury Update" : event.type === "trophy" || event.type === "promotion" ? "Feature" : event.type === "milestone" ? "Analysis" : "Breaking News";
+    subheadline = event.description?.split(/(?<=[.!?])\s/)[0] ?? `The latest from ${club}`;
     paras.push(`${event.title}. ${event.description ?? ""}`.trim());
   }
 

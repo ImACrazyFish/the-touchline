@@ -42,7 +42,12 @@ in-game date, played results (as match events), upcoming fixtures, the real leag
 The reading is done by [fmsave](https://github.com/rhiever/fmsave) (MIT), running in
 [Pyodide](https://pyodide.org) inside a Web Worker (`public/fm-reader/`). The save file never
 leaves the user's computer; the worker only downloads Pyodide from jsDelivr and fmsave from PyPI.
-FM saves don't store competition, nation or league names, so the import asks the user for those.
+It also imports match details (player ratings, goals, assists, substitutions, player of the
+match, team stats), transfers in and out, recent injuries and (FM27) live bids, then the
+newsroom writes match reports, transfer and injury stories, a season round-up and fan reactions
+by itself. "Sync with FM" (Chrome/Edge) re-reads the same file in one click and only adds what's new.
+FM saves don't store competition, nation or league names, so the import asks once and remembers
+them by the game's database ids.
 Supabase users need migration `0003_fm_import.sql`.
 
 ## How it fits together

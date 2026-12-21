@@ -62,6 +62,20 @@ export function eventBrief(event: SaveEvent): string[] {
     if (m.keyEvents) lines.push(`Key moments: ${m.keyEvents}`);
     if (m.tacticalContext) lines.push(`Tactical context: ${m.tacticalContext}`);
     if (m.managerComments) lines.push(`Manager said: "${m.managerComments}"`);
+    if (m.kickOff) lines.push(`Kick-off: ${m.kickOff}.`);
+    if (m.playerOfTheMatch) lines.push(`Player of the match (highest rating): ${m.playerOfTheMatch}.`);
+    if (m.ratings?.length) {
+      const side = (s: "home" | "away") => m.ratings!.filter((p) => p.side === s)
+        .map((p) => `${p.name} ${p.rating?.toFixed(1) ?? "-"}${p.goals ? `, ${p.goals}G` : ""}${p.assists ? `, ${p.assists}A` : ""}${p.on != null ? `, on ${p.on}'` : ""}${p.off != null ? `, off ${p.off}'` : ""}`)
+        .join("; ");
+      lines.push(`Player ratings out of 10 (${m.homeTeam}): ${side("home") || "n/a"}`);
+      lines.push(`Player ratings out of 10 (${m.awayTeam}): ${side("away") || "n/a"}`);
+      lines.push("Goal minutes are not known: do not invent the minute of a goal.");
+    }
+    if (m.stats?.home && m.stats.away) {
+      const h = m.stats.home, a = m.stats.away;
+      lines.push(`Match stats (${m.homeTeam} v ${m.awayTeam}): possession ${h.possession}%-${a.possession}%, shots ${h.shots}-${a.shots}, on target ${h.onTarget}-${a.onTarget}, xG ${h.xg}-${a.xg}, clear-cut chances ${h.clearCut}-${a.clearCut}, corners ${h.corners}-${a.corners}, woodwork ${h.woodwork}-${a.woodwork}, fouls ${h.fouls}-${a.fouls}, yellow cards ${h.yellow}-${a.yellow}, red cards ${h.red}-${a.red}.`);
+    }
   }
   if (event.transfer) {
     const t = event.transfer;

@@ -72,6 +72,27 @@ export interface MatchDetails {
   keyEvents?: string;
   tacticalContext?: string;
   managerComments?: string;
+  // From an imported .fm save:
+  kickOff?: string;
+  playerOfTheMatch?: string;
+  ratings?: PlayerMatchLine[];
+  stats?: { home?: TeamMatchStats; away?: TeamMatchStats };
+}
+
+export interface PlayerMatchLine {
+  name: string;
+  side: "home" | "away";
+  rating: number | null;
+  minutes: number;
+  goals: number;
+  assists: number;
+  on?: number | null;
+  off?: number | null;
+}
+
+export interface TeamMatchStats {
+  shots: number; onTarget: number; xg: number; possession: number; corners: number; fouls: number;
+  yellow: number; red: number; clearCut: number; woodwork: number; passes: number; passesCompleted: number;
 }
 
 export interface TransferDetails {

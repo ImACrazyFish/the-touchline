@@ -1,6 +1,7 @@
 "use client";
 import { PenLine } from "lucide-react";
 import { Fixtures, Hero, LatestNews, LeagueSnapshot, RecentResults, Storylines, TransferRumours } from "@/components/dashboard/widgets";
+import { SyncWithFm } from "@/components/saves/fm-sync";
 import { ButtonLink } from "@/components/ui/button";
 
 export default function DashboardPage() {
@@ -8,7 +9,10 @@ export default function DashboardPage() {
     <div className="fade-in space-y-6">
       <div className="flex items-center justify-between">
         <p className="kicker">Dashboard</p>
-        <ButtonLink href="/newsroom?new=1" icon={<PenLine className="size-4" />}>Log an event</ButtonLink>
+        <div className="flex gap-2">
+          <SyncWithFm />
+          <ButtonLink href="/newsroom?new=1" variant="secondary" icon={<PenLine className="size-4" />}>Log an event</ButtonLink>
+        </div>
       </div>
       <Hero />
       <div className="grid gap-6 xl:grid-cols-3">
