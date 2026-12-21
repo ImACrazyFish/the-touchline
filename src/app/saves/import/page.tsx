@@ -162,8 +162,8 @@ export default function ImportSavePage() {
 
           {comps.some((c) => !c.isLeague) && (
             <Panel>
-              <PanelHeader kicker="Competitions" title="Name your competitions" />
-              <p className="px-5 pt-4 text-sm text-fog">FM saves don&apos;t store competition names. League matches use the league name you set below. Name the others once and every later import remembers them.</p>
+              <PanelHeader kicker="Competitions" title="Competitions" />
+              <p className="px-5 pt-4 text-sm text-fog">Names are filled in from your save. League matches use the league name below. Change any name you like and later imports remember it.</p>
               <ul className="grid gap-3 p-5 sm:grid-cols-2">
                 {comps.filter((c) => !c.isLeague).map((c) => (
                   <li key={c.id}>
@@ -213,7 +213,7 @@ export default function ImportSavePage() {
 
           {target === "new" && (
             <section className="space-y-3">
-              <p className="kicker">Check the details. FM saves don&apos;t store country or league names; what you type here is remembered for next time.</p>
+              <p className="kicker">Check the details. Everything is filled in from your save; anything you change is remembered for next time.</p>
               <SaveForm key={summary.saveName + summary.gameDate} initial={initial} submitLabel={busy ? "Importing…" : "Import save"} onSubmit={(s) => run(s)} />
             </section>
           )}

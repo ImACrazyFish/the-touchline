@@ -145,7 +145,14 @@ export interface FmSaveSummary {
   offers: FmOffer[];
   injuries: FmInjury[];
   competitions?: FmCompetition[];
-  names: { nationDbId: number | null; competitionDbIds: Record<string, number> };
+  names: {
+    nationDbId: number | null;
+    competitionDbIds: Record<string, number>;
+    /** Names the save itself mentions (news), keyed by competition database id, in the game's language. */
+    competitionNames?: Record<string, string>;
+    /** The country of each competition, keyed by competition database id, when known. */
+    competitionNationDbIds?: Record<string, number>;
+  };
   warnings: string[];
 }
 
