@@ -1,4 +1,4 @@
-import type { ClubReputation, Fixture, LeagueRow, MatchDetails, SaveEventInput, SaveInput } from "../types";
+import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveEventInput, SaveInput } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
 
 // Turns what the .fm reader found into THE TOUCHLINE's own save, events, fixtures and table.
@@ -105,7 +105,9 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     currentDate: s.gameDate ?? base.currentDate,
     reputation: reputationFor(club?.reputation ?? null),
     leaguePosition: us?.position ?? club?.lastLeaguePosition ?? base.leaguePosition,
-    wageBudget: club?.wageBill ? Math.max(1000, Math.round(club.wageBill / 1000) * 1000) : base.wageBudget,
+    ...budgetsFrom(s, base),
+    style: styleFrom(s) ?? base.style,
+    rivals: base.rivals.length ? base.rivals : (s.club?.localRivals ?? []),
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
 }
@@ -115,6 +117,35 @@ function leagueSizeFromFixtures(s: FmSaveSummary): number | null {
   const dates = new Set(currentLeagueDates(s));
   const opponents = new Set(s.fixtures.filter((f) => compKey(f.competitionId) === league && f.date && dates.has(f.date)).map((f) => (f.atHome ? f.away : f.home)));
   return opponents.size ? opponents.size + 1 : null;
+}
+
+/** FM's tactic style ("Custom Gegenpress", "Tiki-Taka", "Gioco sulle fasce"...) as one of the app's styles. */
+export function styleFrom(s: FmSaveSummary): FootballStyle | null {
+  const t = s.club?.tactic;
+  if (!t) return null;
+  const name = `${t.style} ${t.name}`.toLowerCase();
+  const rules: [RegExp, FootballStyle][] = [
+    [/gegen|press|pressing|vertical tiki/, "Gegenpress"],
+    [/tiki|possess|positional|control|ballbesitz|juego de posici|possesso/, "Possession"],
+    [/counter|contra|konter|contropiede|catenaccio/, "Counter-attacking"],
+    [/park the bus|defens|low block|bus|fluid defen/, "Defensive solidity"],
+    [/wing|fasce|flank|bande|banda|flügel/, "Wing play"],
+    [/direct|route one|long ball|lungo|directo/, "Direct"],
+  ];
+  for (const [re, style] of rules) if (re.test(name)) return style;
+  if (t.mentality === "very_defensive" || t.mentality === "defensive") return "Defensive solidity";
+  return null;
+}
+
+/** Wage and transfer budgets from the club's latest finance month, rounded to what the form takes. */
+export function budgetsFrom(s: FmSaveSummary, base: Pick<SaveInput, "wageBudget" | "transferBudget">) {
+  const fin = s.club?.finances;
+  const weekly = fin?.wageBudget || s.club?.wageBill || 0;
+  return {
+    wageBudget: weekly ? Math.max(1000, Math.round(weekly / 1000) * 1000) : base.wageBudget,
+    // A negative figure means the budget is overspent: nothing left to spend.
+    transferBudget: fin ? Math.max(0, Math.round(fin.transferBudget / 1000) * 1000) : base.transferBudget,
+  };
 }
 
 const ROUND_LABEL: Record<string, string> = {

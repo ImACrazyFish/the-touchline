@@ -280,15 +280,15 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async importFmSave(summary, input, names, opts = {}) {
       const { intoSaveId, autoWrite = true, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
-      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString() };
+      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
       let target: Save;
       let fresh = plan.events;
       onProgress?.("Saving your career");
       if (intoSaveId) {
         target = await store.updateSave(intoSaveId, {
           currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
-          leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom,
-          ...(input.wageBudget ? { wageBudget: input.wageBudget } : {}),
+          leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom, style: input.style,
+          ...(summary.club?.finances || summary.club?.wageBill ? { wageBudget: input.wageBudget, transferBudget: input.transferBudget } : {}),
         });
         const known = new Set((await store.listEvents(intoSaveId)).map((e) => e.externalKey).filter(Boolean));
         fresh = plan.events.filter((e) => !e.externalKey || !known.has(e.externalKey));
