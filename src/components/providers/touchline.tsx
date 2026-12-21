@@ -287,7 +287,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       if (intoSaveId) {
         target = await store.updateSave(intoSaveId, {
           currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
-          leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom, style: input.style,
+          leagueSize: input.leagueSize, leagueTable: plan.table, competitions: plan.competitions, importedFrom, style: input.style,
           ...(summary.club?.rivals?.length ? { rivals: input.rivals } : {}),
           ...(summary.club?.finances || summary.club?.wageBill ? { wageBudget: input.wageBudget, transferBudget: input.transferBudget } : {}),
         });
@@ -295,7 +295,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         fresh = plan.events.filter((e) => !e.externalKey || !known.has(e.externalKey));
         setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
       } else {
-        target = await store.createSave({ ...input, leagueTable: plan.table, importedFrom });
+        target = await store.createSave({ ...input, leagueTable: plan.table, competitions: plan.competitions, importedFrom });
         setSaves((x) => [target, ...x]);
       }
       const created = await store.addEvents(target.id, fresh);

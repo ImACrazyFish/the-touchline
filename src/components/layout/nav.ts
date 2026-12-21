@@ -1,9 +1,10 @@
-import { BookOpen, Flame, LayoutDashboard, Mic, MessagesSquare, Newspaper, Repeat, Settings2, Trophy } from "lucide-react";
+import { BookOpen, ListOrdered, Flame, LayoutDashboard, Mic, MessagesSquare, Newspaper, Repeat, Settings2, Trophy } from "lucide-react";
 
 export const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/newsroom", label: "Newsroom", icon: Newspaper },
   { href: "/match-reports", label: "Match Reports", icon: Trophy },
+  { href: "/competitions", label: "Competitions", icon: ListOrdered },
   { href: "/transfers", label: "Transfer Insider", icon: Repeat },
   { href: "/press-conferences", label: "Press Conferences", icon: Mic },
   { href: "/fan-reactions", label: "Fan Reactions", icon: MessagesSquare },
