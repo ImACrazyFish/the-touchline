@@ -18,7 +18,7 @@ import { playerHref, playerIndex } from "@/lib/players";
 
 export default function ArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { save, articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI } = useTouchline();
+  const { save, articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI, canEdit } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const a = articles.find((x) => x.id === id);
@@ -53,11 +53,11 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Badge tone="green">{a.category}</Badge>
           <div className="flex flex-wrap gap-1">
-            <Button variant="ghost" icon={<Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />} onClick={() => updateArticle(a.id, { favourite: !a.favourite })} className={a.favourite ? "!text-draw" : ""}>
+            {canEdit && <Button variant="ghost" icon={<Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />} onClick={() => updateArticle(a.id, { favourite: !a.favourite })} className={a.favourite ? "!text-draw" : ""}>
               {a.favourite ? "Favourite" : "Mark favourite"}
-            </Button>
+            </Button>}
             {!editing && <ShareCardButton article={a} />}
-            {a.source === "demo" && !editing && canRewrite(a) && (
+            {canEdit && a.source === "demo" && !editing && canRewrite(a) && (
               <Button variant="ghost" loading={rewriting} icon={<Sparkles className="size-4" />} onClick={async () => {
                 setRewriting(true);
                 try {
@@ -65,14 +65,14 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
                 } catch (err) { toast("error", (err as Error).message); } finally { setRewriting(false); }
               }}>Rewrite with AI</Button>
             )}
-            {editing ? (
+            {!canEdit ? null : editing ? (
               <Button icon={<Check className="size-4" />} onClick={async () => {
                 try { await updateArticle(a.id, draft); setEditing(false); toast("success", "Changes saved."); } catch (err) { toast("error", (err as Error).message); }
               }}>Save changes</Button>
             ) : (
               <Button variant="ghost" icon={<PenLine className="size-4" />} onClick={() => { setDraft({ headline: a.headline, subheadline: a.subheadline, body: a.body }); setEditing(true); }}>Edit</Button>
             )}
-            {confirmDelete ? (
+            {!canEdit ? null : confirmDelete ? (
               <>
                 <Button variant="danger" onClick={async () => { await deleteArticle(a.id); toast("success", "Story deleted."); router.push("/newsroom"); }}>Delete for good</Button>
                 <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>

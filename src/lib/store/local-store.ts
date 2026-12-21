@@ -7,7 +7,7 @@ import type { DataStore } from "./types";
 // Demo mode backend: everything lives in this browser's localStorage.
 const KEY = "touchline:v1";
 
-interface DB {
+export interface BrowserDb {
   saves: Save[];
   events: SaveEvent[];
   articles: Article[];
@@ -15,6 +15,8 @@ interface DB {
   pressConferences: PressConference[];
   fanFeeds: FanFeed[];
 }
+
+type DB = BrowserDb;
 
 function seed(): DB {
   return {
@@ -52,12 +54,21 @@ function mutate<T>(fn: (db: DB) => T): T {
   return out;
 }
 
+/** What this browser holds from before accounts were switched on, or null. Never seeds the sample save. */
+export function readBrowserDb(): BrowserDb | null {
+  return typeof window !== "undefined" && window.localStorage.getItem(KEY) ? read() : null;
+}
+
 export function resetDemoData() {
   write(seed());
 }
 
 export const localStore: DataStore = {
   mode: "demo",
+  async loadPrefs() {
+    return {};
+  },
+  async savePrefs() {},
   async listSaves() {
     return read().saves;
   },

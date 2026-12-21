@@ -2,6 +2,7 @@
 import { Crown, UsersRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { ShareLeague } from "@/components/hub/share-league";
 import { SyncLeague } from "@/components/hub/sync-league";
 import { useToast } from "@/components/providers/toast";
 import { useTouchline } from "@/components/providers/touchline";
@@ -21,7 +22,7 @@ import type { Article } from "@/lib/types";
 const monthName = (m: string) => date(`${m}-15`, { month: "long", year: "numeric" });
 
 export default function LeagueHubPage() {
-  const { save, saves, peekSave, selectSave } = useTouchline();
+  const { save, saves, peekSave, selectSave, canEdit } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const members = useMemo(() => (save ? hubMembers(save, saves) : []), [save, saves]);
@@ -81,9 +82,10 @@ export default function LeagueHubPage() {
             <p className="border-l-2 border-draw pl-3 text-sm text-fog">
               {missing.length > 0 && <>{missing.map((m) => m.managerName).join(" and ")} {missing.length === 1 ? "isn't" : "aren't"} imported yet, so {missing.length === 1 ? "that manager has" : "those managers have"} no headlines here. </>}
               {behind.length > 0 && <>{behind.map((m) => m.managerName).join(" and ")} {behind.length === 1 ? "is" : "are"} behind the latest in-game date. </>}
-              Sync all managers to bring everyone level.
+              {canEdit && "Sync all managers to bring everyone level."}
             </p>
           )}
+          <ShareLeague members={members} />
           <Managers members={members} matches={matches} onOpen={open} />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <Headlines members={members} data={data} onOpen={open} />
@@ -118,7 +120,7 @@ function Managers({ members, matches, onOpen }: { members: HubMember[]; matches:
               </div>
             </div>
             <p className="mt-4 text-sm text-chalk">{!m.save && !pos ? "Not imported yet" : pos ? `${ordinal(pos.position)} of ${pos.size}${pos.league ? ` in the ${pos.league}` : ""}` : "League position unknown"}</p>
-            <p className="tabular mt-0.5 text-sm text-fog">{!m.save ? "Sync all managers to load this career." : r.played ? `Won ${r.won}, drew ${r.drawn}, lost ${r.lost} in ${r.played} competitive ${r.played === 1 ? "match" : "matches"}` : "No competitive matches on record"}</p>
+            <p className="tabular mt-0.5 text-sm text-fog">{!m.save ? "This career isn't loaded yet." : r.played ? `Won ${r.won}, drew ${r.drawn}, lost ${r.lost} in ${r.played} competitive ${r.played === 1 ? "match" : "matches"}` : "No competitive matches on record"}</p>
             <div className="mt-4 flex items-center justify-between gap-3">
               <div className="flex gap-1">
                 {m.save && r.form.slice(-5).map((f, i) => <span key={i} className={`grid size-6 place-items-center border text-[0.65rem] font-bold ${outcomeClass[f]}`}>{f}</span>)}

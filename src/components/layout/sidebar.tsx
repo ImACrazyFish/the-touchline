@@ -66,7 +66,7 @@ function SaveSwitcher({ onNavigate }: { onNavigate?: () => void }) {
         {save ? <ClubCrest name={save.clubName} uid={save.importedFrom?.clubUid} short={save.clubShort} colors={save.clubColors} size={26} /> : <div className="size-[26px] border border-dashed border-line-strong" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-chalk">{save?.clubName ?? "No save yet"}</span>
-          <span className="block truncate text-[0.7rem] text-fog">{save ? `${save.season} · ${save.league}` : "Create one to begin"}</span>
+          <span className="block truncate text-[0.7rem] text-fog">{save ? `${save.shared ? "Read only · " : ""}${save.season} · ${save.league}` : "Create one to begin"}</span>
         </span>
         <ChevronsUpDown className="size-4 text-mist" />
       </button>
@@ -81,6 +81,7 @@ function SaveSwitcher({ onNavigate }: { onNavigate?: () => void }) {
                 >
                   <ClubCrest name={s.clubName} uid={s.importedFrom?.clubUid} short={s.clubShort} colors={s.clubColors} size={18} />
                   <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                  {s.shared && <span className="text-[0.65rem] text-mist">Shared</span>}
                   {s.id === save?.id && <span className="size-1.5 rounded-full bg-pitch-300" />}
                 </button>
               </li>

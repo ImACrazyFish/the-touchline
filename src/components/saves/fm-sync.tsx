@@ -17,7 +17,7 @@ export function SyncWithFm() {
   const toast = useToast();
   const router = useRouter();
   const [progress, setProgress] = useState<string | null>(null);
-  if (!save?.importedFrom) return null;
+  if (!save?.importedFrom || save.shared) return null;
 
   async function sync(s: Save) {
     if (!canRememberFiles()) return router.push("/saves/import");

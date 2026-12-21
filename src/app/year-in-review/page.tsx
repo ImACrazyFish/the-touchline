@@ -15,7 +15,7 @@ import {
 } from "@/lib/review/year-review";
 
 export default function YearInReviewPage() {
-  const { save, events, articles, fanFeeds, writeYearReview } = useTouchline();
+  const { save, events, articles, fanFeeds, writeYearReview, canEdit } = useTouchline();
   const toast = useToast();
   const seasons = useMemo(() => seasonsWithMatches(events), [events]);
   const [picked, setPicked] = useState<number | null>(null);
@@ -85,7 +85,7 @@ export default function YearInReviewPage() {
                 {seasonLabel(y)}
               </button>
             ))}
-            {r.complete && (
+            {canEdit && r.complete && (
               <Button variant={reviewEvent ? "secondary" : "primary"} loading={!!progress} icon={reviewEvent ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />} onClick={write}>
                 {progress ?? (reviewEvent ? "Rewrite the review" : "Write the Year in Review")}
               </Button>
@@ -104,7 +104,7 @@ export default function YearInReviewPage() {
           </div>
         </section>
       )}
-      {r.complete && !reviewEvent && (
+      {canEdit && r.complete && !reviewEvent && (
         <Panel className="px-5 py-4 text-sm text-fog">
           The season is over. The newsroom writes this review automatically the first time you sync past 1 July, or press <span className="text-chalk">Write the Year in Review</span> now.
         </Panel>

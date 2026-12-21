@@ -25,10 +25,20 @@ When an AI call fails (bad key, no credit, daily limit, timeout), the built-in w
 
 ### Accounts and database (Supabase)
 
-1. Create a project at supabase.com.
-2. In the SQL editor, run the files in `supabase/migrations/` in order. It creates every table and switches on Row Level Security so each user can only read and write their own rows.
-3. Under Project Settings, API, copy the project URL and the `anon` public key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Restart. You'll see a sign-in screen; create an account and your first save.
+1. Create a free project at supabase.com.
+2. In the SQL editor, paste all of `supabase/setup.sql` and run it. It creates every table with Row Level Security. (An existing database: run only the newer files in `supabase/migrations/`, in order.)
+3. Under Authentication, set the Site URL to your app's address and switch off "Confirm email": Supabase's built-in email only reaches members of your own Supabase organization, so your friends would never get theirs.
+4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the older `NEXT_PUBLIC_SUPABASE_ANON_KEY` works too). Never the secret key: the build refuses it.
+5. Restart, or redeploy on Vercel; the values are built in. You'll see a sign-in screen.
+6. Once everyone has an account, switch off new sign-ups in Supabase, so strangers can't use your AI quota.
+
+The first account to sign in on a browser that already holds saves gets them, stories and all (`lib/store/move-browser-saves.ts`). The browser's copy stays as a backup. Sign in at the same address you used before: browsers keep saves per address.
+
+**Sharing.** On the League hub, "Share this league" makes an invite link. Anyone with an account who opens it can read the careers in that league, never change them; only the person who imported a save can. The owner can remove people (which also changes the link), make a new link or stop sharing. The rules are database policies in `0006_accounts_and_leagues.sql`.
+
+What stays on the device: the link to the `.fm` file for one-click sync, because a browser can't hand that to another computer.
+
+After adding a migration, run `npm run db:bundle` to refresh `supabase/setup.sql`.
 
 When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your AI quota.
 
@@ -48,7 +58,6 @@ newsroom writes match reports, transfer and injury stories, a season round-up an
 by itself. "Sync with FM" (Chrome/Edge) re-reads the same file in one click and only adds what's new.
 FM saves don't store competition, nation or league names, so the import asks once and remembers
 them by the game's database ids.
-Supabase users need migrations `0003_fm_import.sql` and `0004_competitions.sql`.
 
 ## How it fits together
 
@@ -81,7 +90,7 @@ supabase/migrations/      database schema with RLS
 
 **Player profiles.** `/players` lists the squad; each player has a ratings trend, a career story, a timeline and every article that names him (`lib/players.ts`). The squad and its season totals are stored with the import info on the save, so no migration is needed.
 
-**League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync all managers" reads the file once and imports or updates every human manager. Saves live per browser or account, so friends see the hub on the device that imported it.
+**League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync all managers" reads the file once and imports or updates every human manager. With accounts on, the hub can be shared with the other managers through an invite link.
 
 **Headline cards.** `lib/share-card.ts` draws a story as a 1080x1080 PNG in the browser, to copy, download or share.
 
@@ -95,7 +104,5 @@ supabase/migrations/      database schema with RLS
 - Phase 4: season documentary (a prologue plus three acts per season: July to October, November to January, February to June), written chapter by chapter from the imported save events, with rewrite and a cinematic reader. Act III reuses the Year in Review facts instead of writing its own season summary. Rivalries now have a heat score (FM rivalry level, recent meetings, close games, red cards, transfers between the clubs, press mentions), head-to-head by season, a rivalry timeline, and a "Write rivalry feature" button. Chapters and rivalry heat feed back into the AI memory, so new articles can refer to them. Done.
 
 Chapters are stored as `documentary` events (externalKey `doc:<year>:<act>` or `doc:prologue`) plus an article from "The Touchline Films"; they are kept out of the newsroom and the Year in Review coverage.
-
-If you already ran `0001_init.sql` on Supabase, also run `supabase/migrations/0002_media.sql` for Phase 3, and `0005_rivalries.sql` for Phase 4 (rival intensity from the save).
 
 Photos are free stock images from Unsplash; if they can't load, a pitch texture is shown instead. All clubs, players and publications in the demo are fictional.

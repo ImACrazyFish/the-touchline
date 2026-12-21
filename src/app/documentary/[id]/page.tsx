@@ -17,7 +17,7 @@ const PHOTOS: PhotoKey[] = ["crowd", "floodlights", "stadium", "pitch"];
 
 export default function ChapterPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { save, writeChapter } = useTouchline();
+  const { save, writeChapter, canEdit } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const chapters = useChapters();
@@ -55,14 +55,14 @@ export default function ChapterPage({ params }: { params: Promise<{ id: string }
           <span>Written by <span className="text-chalk">{a.journalist}</span> · {a.publication} · {date(a.publishedAt)}{!c.plan.complete && " · this chapter is still being written"}</span>
           <span className="flex items-center gap-2">
             <WriterBadge source={a.source} />
-            <Button variant="ghost" loading={busy} icon={<RefreshCw className="size-4" />} onClick={async () => {
+            {canEdit && <Button variant="ghost" loading={busy} icon={<RefreshCw className="size-4" />} onClick={async () => {
               setBusy(true);
               try {
                 const fresh = await writeChapter(c.plan, rewriteVariant());
                 toast("success", "Chapter rewritten.");
                 router.replace(`/documentary/${fresh.id}`);
               } catch (err) { toast("error", (err as Error).message); setBusy(false); }
-            }}>Rewrite</Button>
+            }}>Rewrite</Button>}
           </span>
         </div>
         <div className="space-y-6 font-serif text-[1.2rem] leading-[1.8] text-chalk/90 first-letter:float-left first-letter:mr-3 first-letter:font-serif first-letter:text-7xl first-letter:font-semibold first-letter:leading-[0.8] first-letter:text-pitch-300">

@@ -14,7 +14,7 @@ import { date } from "@/lib/format";
 import { buildYearReview, seasonLabel } from "@/lib/review/year-review";
 
 export default function DocumentaryPage() {
-  const { save, events, writeChapter } = useTouchline();
+  const { save, events, writeChapter, canEdit } = useTouchline();
   const toast = useToast();
   const chapters = useChapters();
   const [majorOnly, setMajorOnly] = useState(false);
@@ -77,7 +77,7 @@ export default function DocumentaryPage() {
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <span className="text-sm text-chalk">{written} of {chapters.length} chapters written</span>
-            {missing.length > 0 && (
+            {canEdit && missing.length > 0 && (
               <Button onClick={writeAll} loading={!!batch} icon={<Clapperboard className="size-4" />}>{batch ?? `Write ${missing.length} missing chapter${missing.length > 1 ? "s" : ""}`}</Button>
             )}
           </div>
@@ -91,7 +91,7 @@ export default function DocumentaryPage() {
           <section key={year ?? "prologue"}>
             {year !== null ? <SeasonStrip year={year} /> : <h2 className="headline mb-4 text-2xl font-semibold">Before it began</h2>}
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((c) => <ChapterCard key={c.plan.key} c={c} busy={busy === c.plan.key} disabled={!!batch} onWrite={() => write(c)} />)}
+              {items.map((c) => <ChapterCard key={c.plan.key} c={c} busy={busy === c.plan.key} disabled={!!batch} onWrite={canEdit ? () => write(c) : undefined} />)}
             </div>
           </section>
         ))
@@ -164,7 +164,7 @@ function SeasonStrip({ year }: { year: number }) {
   );
 }
 
-function ChapterCard({ c, busy, disabled, onWrite }: { c: ChapterEntry; busy: boolean; disabled: boolean; onWrite: () => void }) {
+function ChapterCard({ c, busy, disabled, onWrite }: { c: ChapterEntry; busy: boolean; disabled: boolean; onWrite?: () => void }) {
   const p = c.plan;
   const a = c.article;
   const rec = p.record;
@@ -194,9 +194,9 @@ function ChapterCard({ c, busy, disabled, onWrite }: { c: ChapterEntry; busy: bo
         </p>
         <div className="mt-auto flex flex-wrap gap-2 pt-4">
           {a && <Link href={`/documentary/${a.id}`} className="inline-flex h-9 items-center gap-2 rounded-sm bg-pitch-500 px-3.5 text-sm font-medium text-white hover:bg-pitch-400"><BookOpen className="size-4" />Watch chapter</Link>}
-          <Button variant={a ? "ghost" : "secondary"} loading={busy} disabled={disabled} onClick={onWrite} icon={a ? <RefreshCw className="size-4" /> : <PenLine className="size-4" />}>
+          {onWrite && <Button variant={a ? "ghost" : "secondary"} loading={busy} disabled={disabled} onClick={onWrite} icon={a ? <RefreshCw className="size-4" /> : <PenLine className="size-4" />}>
             {a ? "Rewrite" : p.complete ? "Write chapter" : "Write it so far"}
-          </Button>
+          </Button>}
         </div>
       </div>
     </Panel>

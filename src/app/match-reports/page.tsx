@@ -10,7 +10,7 @@ import { Badge, EmptyState, PageHeader, Panel, PanelHeader } from "@/components/
 import { matchOutcome, outcomeClass, shortDate } from "@/lib/format";
 
 export default function MatchReportsPage() {
-  const { save, events, articles } = useTouchline();
+  const { save, events, articles, canEdit } = useTouchline();
   const [open, setOpen] = useState(false);
   if (!save) return null;
   const matches = events.filter((e) => e.type === "match_result");
@@ -23,9 +23,9 @@ export default function MatchReportsPage() {
         kicker="Match Reports"
         title="Match reports"
         description="Enter the facts of a match and get a full report. Scores and scorers are locked: the press can't change what happened on the pitch."
-        actions={!open && <Button icon={<ClipboardList className="size-4" />} onClick={() => setOpen(true)}>New match report</Button>}
+        actions={canEdit && !open && <Button icon={<ClipboardList className="size-4" />} onClick={() => setOpen(true)}>New match report</Button>}
       />
-      <StoryStudio open={open} onClose={() => setOpen(false)} allowed={["match_result"]} angle="match_report" kicker="Match Reports" title="Enter the match" eventFilter={(e) => e.type === "match_result"} />
+      {canEdit && <StoryStudio open={open} onClose={() => setOpen(false)} allowed={["match_result"]} angle="match_report" kicker="Match Reports" title="Enter the match" eventFilter={(e) => e.type === "match_result"} />}
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="xl:col-span-2">
