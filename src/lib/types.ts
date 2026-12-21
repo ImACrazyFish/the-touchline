@@ -31,6 +31,8 @@ export interface Save {
   wageBudget: number; // per week, euros
   leaguePosition: number;
   leagueSize: number;
+  leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
+  importedFrom?: { game: string; build: string; importedAt: string }; // last .fm import
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
@@ -95,6 +97,7 @@ export interface SaveEvent {
   importance: 1 | 2 | 3; // 3 = major storyline
   match?: MatchDetails;
   transfer?: TransferDetails;
+  externalKey?: string; // set on events imported from a .fm save, so a re-import skips them
   createdAt: string;
 }
 

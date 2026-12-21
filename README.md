@@ -32,6 +32,19 @@ The key is only read in `src/app/api/articles/generate/route.ts` on the server a
 
 When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your OpenAI credit.
 
+## Importing a Football Manager save
+
+`/saves/import` reads an FM26 or FM27 `.fm` save in the browser and creates a save from it, or
+brings an existing save up to date with a newer copy. It imports the managed club, manager,
+in-game date, played results (as match events), upcoming fixtures, the real league table and a
+"season so far" event with top scorers and key players.
+
+The reading is done by [fmsave](https://github.com/rhiever/fmsave) (MIT), running in
+[Pyodide](https://pyodide.org) inside a Web Worker (`public/fm-reader/`). The save file never
+leaves the user's computer; the worker only downloads Pyodide from jsDelivr and fmsave from PyPI.
+FM saves don't store competition, nation or league names, so the import asks the user for those.
+Supabase users need migration `0003_fm_import.sql`.
+
 ## How it fits together
 
 ```

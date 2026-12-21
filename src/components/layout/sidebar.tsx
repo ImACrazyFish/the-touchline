@@ -1,5 +1,5 @@
 "use client";
-import { ChevronsUpDown, LogOut, Plus } from "lucide-react";
+import { ChevronsUpDown, FileUp, LogOut, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -91,6 +91,12 @@ function SaveSwitcher({ onNavigate }: { onNavigate?: () => void }) {
             className="flex w-full items-center gap-2 border-t border-line px-3 py-2.5 text-sm text-pitch-200 hover:bg-panel-3"
           >
             <Plus className="size-4" /> New save
+          </button>
+          <button
+            onClick={() => { setOpen(false); onNavigate?.(); router.push("/saves/import"); }}
+            className="flex w-full items-center gap-2 border-t border-line px-3 py-2.5 text-sm text-pitch-200 hover:bg-panel-3"
+          >
+            <FileUp className="size-4" /> Import .fm save
           </button>
         </div>
       )}

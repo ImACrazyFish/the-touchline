@@ -18,6 +18,7 @@ export interface DataStore {
 
   listEvents(saveId: string): Promise<SaveEvent[]>;
   addEvent(saveId: string, input: SaveEventInput): Promise<SaveEvent>;
+  addEvents(saveId: string, inputs: SaveEventInput[]): Promise<SaveEvent[]>;
   deleteEvent(id: string): Promise<void>;
 
   listArticles(saveId: string): Promise<Article[]>;
@@ -26,6 +27,8 @@ export interface DataStore {
   deleteArticle(id: string): Promise<void>;
 
   listFixtures(saveId: string): Promise<Fixture[]>;
+  /** Swap a save's upcoming fixtures for a fresh list (used by the .fm import). */
+  replaceFixtures(saveId: string, fixtures: Omit<Fixture, "id" | "saveId">[]): Promise<Fixture[]>;
 
   listPressConferences(saveId: string): Promise<PressConference[]>;
   addPressConference(saveId: string, input: Omit<PressConference, "id" | "saveId" | "createdAt">): Promise<PressConference>;

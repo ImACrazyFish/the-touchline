@@ -1,5 +1,5 @@
 "use client";
-import { Plus, RotateCcw, Trash2 } from "lucide-react";
+import { FileUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
@@ -20,7 +20,12 @@ export default function SettingsPage() {
         kicker="My save settings"
         title={save ? save.name : "Your saves"}
         description="Edit the details journalists use when they write about your club, and manage your saves."
-        actions={<ButtonLink href="/saves/new" variant="secondary" icon={<Plus className="size-4" />}>New save</ButtonLink>}
+        actions={
+          <div className="flex gap-2">
+            <ButtonLink href="/saves/import" variant="secondary" icon={<FileUp className="size-4" />}>{save?.importedFrom ? "Update from .fm" : "Import .fm save"}</ButtonLink>
+            <ButtonLink href="/saves/new" variant="secondary" icon={<Plus className="size-4" />}>New save</ButtonLink>
+          </div>
+        }
       />
 
       {save && (
