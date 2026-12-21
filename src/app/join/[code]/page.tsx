@@ -5,7 +5,7 @@ import { use, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/toast";
 import { useTouchline } from "@/components/providers/touchline";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Crest } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Field, Input } from "@/components/ui/form";
 import { EmptyState, PageHeader, Panel, Skeleton } from "@/components/ui/panel";
 import { claimClub, joinLeague, loadLeague, previewLeague, type League } from "@/lib/league-share";
@@ -91,7 +91,7 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
           <ul className="divide-y divide-line">
             {clubs.map((s) => (
               <li key={s.id} className="flex items-center gap-4 px-5 py-4">
-                <Crest short={s.clubShort} colors={s.clubColors} size={36} />
+                <ClubCrest name={s.clubName} uid={s.importedFrom?.clubUid} short={s.clubShort} colors={s.clubColors} size={36} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-chalk">{s.managerName}</p>
                   <p className="truncate text-xs text-fog">{s.clubName}</p>

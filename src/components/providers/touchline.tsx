@@ -16,7 +16,7 @@ import { supabaseStore } from "@/lib/store/supabase-store";
 import type { AccountPrefs, DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
 import { buildImportPlan, leagueKey, squadFrom, type CompetitionNames } from "@/lib/fm-import/map";
-import { rememberIds } from "@/lib/fm-graphics/ids";
+import { idBook, mergeIdBook, rememberIds } from "@/lib/fm-graphics/ids";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
 import { buildPlayerProfile, playerFacts } from "@/lib/players";
@@ -48,6 +48,8 @@ interface TouchlineState {
   needsAuth: boolean;
   /** Set while this browser's saves are being moved to the account that just signed in. */
   moving: string | null;
+  /** Why the saves could not be loaded or moved. Stays on screen, so an empty app never looks like lost saves. */
+  loadError: string | null;
   /** False for a career someone shared with you: read along, but nothing to write, sync or edit. */
   canEdit: boolean;
   /** Load the list of saves again, after joining, sharing or leaving a league. */
@@ -114,6 +116,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabaseConfigured);
   const [moving, setMoving] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saves, setSaves] = useState<Save[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [events, setEvents] = useState<SaveEvent[]>([]);
@@ -144,8 +147,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const loadSaves = useCallback(async () => {
     // Preferences are a nicety: without them the saves still load.
     const [list, prefs] = await Promise.all([store.listSaves(), store.loadPrefs().catch(() => ({}) as AccountPrefs)]);
-    setSaves(list);
     mergeNameBook(prefs.fmNames);
+    mergeIdBook(prefs.fmNames?.ids);
+    setSaves(list);
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_KEY) : null;
     const next = (list.find((s) => s.id === stored) ?? list.find((s) => s.id === prefs.activeSaveId) ?? list[0])?.id ?? null;
     setActiveId(next);
@@ -172,16 +176,16 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
           const active = moved.find((m) => m.from === window.localStorage.getItem(ACTIVE_KEY));
           if (active) window.localStorage.setItem(ACTIVE_KEY, active.to);
           if (moved.length) {
-            await store.savePrefs({ fmNames: readNameBook(), ...(active ? { activeSaveId: active.to } : {}) }).catch(() => undefined);
+            await store.savePrefs({ fmNames: { ...readNameBook(), ids: idBook() }, ...(active ? { activeSaveId: active.to } : {}) }).catch(() => undefined);
             toast("success", `${moved.length} ${moved.length === 1 ? "career is" : "careers are"} now in your account, with every story.`);
           }
-          if (failed.length) toast("error", `Couldn't move ${failed.map((f) => f.name).join(" and ")} to your account yet. It's still safe in this browser; reload to try again. (${failed[0].reason})`);
+          if (failed.length && !cancelled) setLoadError(`Couldn't move ${failed.map((f) => f.name).join(" and ")} to your account yet. Nothing is lost: it is still in this browser. ${failed[0].reason}`);
         }
         if (cancelled) return;
         const id = await loadSaves();
         if (!cancelled) await loadSaveData(id);
       } catch (err) {
-        toast("error", `Couldn't load your saves: ${(err as Error).message}`);
+        if (!cancelled) setLoadError(`Couldn't load your saves. ${(err as Error).message}`);
       } finally {
         if (!cancelled) { setMoving(null); setReady(true); }
       }
@@ -370,6 +374,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     session,
     needsAuth,
     moving,
+    loadError,
     canEdit: Boolean(save && !save.shared),
     refreshSaves,
     saves,
@@ -486,7 +491,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       if (saves.find((s) => s.id === intoSaveId)?.shared) throw new Error(READ_ONLY);
       let target: Save;
       let fresh = plan.events;
-      void store.savePrefs({ fmNames: readNameBook() }).catch(() => undefined);
+      void store.savePrefs({ fmNames: { ...readNameBook(), ids: idBook() } }).catch(() => undefined);
       onProgress?.("Saving your career");
       if (intoSaveId) {
         target = await store.updateSave(intoSaveId, {
@@ -663,6 +668,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       // Only on this device, and leave nothing of this account on screen for the next one.
       await getSupabase().auth.signOut({ scope: "local" });
       setReady(false);
+      setLoadError(null);
       setSaves([]);
       setActiveId(null);
       await loadSaveData(null);

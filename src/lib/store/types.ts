@@ -1,3 +1,4 @@
+import type { IdBook } from "../fm-graphics/ids";
 import type { NameBook } from "../fm-import/names";
 import type { Article, ArticleDraft, FanFeed, Fixture, PressConference, Save, SaveEvent, SaveEventInput, SaveInput } from "../types";
 
@@ -6,7 +7,7 @@ export type StoreMode = "demo" | "supabase";
 /** What an account remembers besides its saves. */
 export interface AccountPrefs {
   activeSaveId?: string | null;
-  fmNames?: NameBook | null;
+  fmNames?: (NameBook & { ids?: IdBook }) | null; // FM database ids and the names behind them
 }
 
 export interface NewArticle extends ArticleDraft {

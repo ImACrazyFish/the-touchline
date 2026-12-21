@@ -3,14 +3,14 @@ import { FlaskConical, Menu, PlusCircle, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useTouchline } from "@/components/providers/touchline";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState, Skeleton } from "@/components/ui/panel";
 import { AuthScreen } from "./auth-screen";
 import { Logo } from "./logo";
 import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { ready, needsAuth, save, mode, status, moving } = useTouchline();
+  const { ready, needsAuth, save, mode, status, moving, loadError } = useTouchline();
   const [drawer, setDrawer] = useState(false);
   const path = usePathname();
 
@@ -51,9 +51,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-10">
+        {ready && loadError && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-loss/40 bg-loss/5 px-5 py-4 text-sm text-chalk" role="alert">
+            <p className="max-w-3xl">{loadError}</p>
+            <Button variant="secondary" onClick={() => window.location.reload()}>Try again</Button>
+          </div>
+        )}
         {!ready ? (
           <LoadingState moving={moving} />
-        ) : !save && !saveOptional ? (
+        ) : !save && loadError ? null : !save && !saveOptional ? (
           <div className="border border-line bg-panel">
             <EmptyState
               icon={<PlusCircle className="size-5" />}
