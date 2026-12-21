@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { SyncWithFm } from "@/components/saves/fm-sync";
 import { ButtonLink } from "@/components/ui/button";
+import { ClubCrest, CompetitionLogo } from "@/components/ui/club-crest";
 import { Badge, EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui/panel";
 import { shortDate } from "@/lib/format";
 import type { CompetitionMatch, SaveCompetition } from "@/lib/types";
@@ -52,8 +53,9 @@ export default function CompetitionsPage() {
                   key={c.key}
                   type="button"
                   onClick={() => setPicked(c.key)}
-                  className={`border px-3 py-1.5 text-sm font-medium transition-colors ${active ? "border-pitch-500 bg-pitch-800/50 text-chalk" : "border-line text-fog hover:border-line-strong hover:text-chalk"}`}
+                  className={`inline-flex items-center gap-2 border px-3 py-1.5 text-sm font-medium transition-colors ${active ? "border-pitch-500 bg-pitch-800/50 text-chalk" : "border-line text-fog hover:border-line-strong hover:text-chalk"}`}
                 >
+                  <CompetitionLogo name={c.name} size={18} />
                   {c.name}
                 </button>
               );
@@ -125,7 +127,7 @@ function StandingsTable({ name, title, rows }: { name: string; title: string; ro
             {rows.map((r) => (
               <tr key={`${r.position}-${r.club}`} className={`border-t border-line ${r.isUs ? "bg-pitch-800/40" : ""}`}>
                 <td className={`py-2 pl-5 ${r.isUs ? "text-pitch-200" : "text-fog"}`}>{r.position}</td>
-                <td className={`py-2 ${r.isUs ? "font-semibold text-chalk" : "text-chalk/90"}`}>{r.club}</td>
+                <td className={`py-2 ${r.isUs ? "font-semibold text-chalk" : "text-chalk/90"}`}><span className="flex items-center gap-2"><ClubCrest name={r.club} size={16} />{r.club}</span></td>
                 {[r.played, r.won, r.drawn, r.lost, r.gf, r.ga].map((v, i) => <td key={i} className="hidden py-2 text-right text-fog sm:table-cell">{v}</td>)}
                 <td className="hidden py-2 text-right text-fog sm:table-cell">{r.gf - r.ga > 0 ? "+" : ""}{r.gf - r.ga}</td>
                 <td className="py-2 pr-5 text-right font-semibold text-chalk">{r.points}</td>

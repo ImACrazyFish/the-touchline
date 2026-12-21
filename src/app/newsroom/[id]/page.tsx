@@ -11,7 +11,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { Badge, EmptyState } from "@/components/ui/panel";
 import { WriterBadge } from "@/components/ui/writer-badge";
-import { Photo, photoForCategory } from "@/components/ui/photo";
+import { ArticlePhoto } from "@/components/ui/photo";
 import { date, readingTime } from "@/lib/format";
 
 export default function ArticlePage({ params }: { params: Promise<{ id: string }> }) {
@@ -41,7 +41,7 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
       <Link href="/newsroom" className="mb-6 inline-flex items-center gap-1.5 text-sm text-fog hover:text-chalk"><ArrowLeft className="size-4" /> Newsroom</Link>
 
       <div className="relative mb-10 h-64 overflow-hidden border border-line md:h-96">
-        <Photo name={photoForCategory(a.category, a.headline.length)} className="absolute inset-0 size-full" />
+        <ArticlePhoto article={a} className="absolute inset-0 size-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-transparent" />
       </div>
 

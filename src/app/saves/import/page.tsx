@@ -7,6 +7,7 @@ import { useToast } from "@/components/providers/toast";
 import { EMPTY_SAVE, SaveForm } from "@/components/saves/save-form";
 import { Button } from "@/components/ui/button";
 import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
 import { canRememberFiles, pickSaveFile, rememberFile } from "@/lib/fm-import/file-handle";
@@ -259,7 +260,7 @@ function WhoseCareer({ summary, file, busy, onPick }: { summary: FmSaveSummary; 
     return (
       <button key={c.clubUid} type="button" disabled={busy || active} onClick={() => onPick(c)}
         className={`flex items-center gap-3 border px-3 py-2.5 text-left transition-colors ${active ? "border-pitch-500 bg-pitch-800/40" : "border-line hover:border-line-strong disabled:opacity-60"}`}>
-        <Crest short={shortFor(c.clubName)} colors={colorsFor(c.clubName)} size={30} />
+        <ClubCrest name={c.clubName} uid={c.clubUid} size={30} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-chalk">{c.clubName}</span>
           <span className="block truncate text-xs text-fog">{sub}</span>

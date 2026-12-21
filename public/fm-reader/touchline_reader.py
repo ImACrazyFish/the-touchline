@@ -87,6 +87,8 @@ def _fixtures(save: Any, club_uid: int, team_ids: set[int]) -> list[dict[str, An
             "round": _label(f.round),
             "home": f.home_club_name or "Unknown",
             "away": f.away_club_name or "Unknown",
+            "homeUid": f.home_club_uid,
+            "awayUid": f.away_club_uid,
             "homeShort": f.home_club_short_name,
             "awayShort": f.away_club_short_name,
             "atHome": home,
@@ -94,6 +96,7 @@ def _fixtures(save: Any, club_uid: int, team_ids: set[int]) -> list[dict[str, An
             "awayGoals": f.away_goals,
             "played": bool(f.played),
             "stadium": f.stadium_name,
+            "stadiumUid": f.stadium_uid,
             "season": f.season_start_year,
         })
     out.sort(key=lambda r: r["date"] or "")
@@ -124,6 +127,7 @@ def _table(save: Any, club_uid: int, fixtures: list[dict[str, Any]]) -> dict[str
             {
                 "position": r.position,
                 "club": r.club_name or "Unknown",
+                "clubUid": r.club_uid,
                 "short": r.club_short_name,
                 "isUs": r.club_uid == club_uid and r.team_slot in (0, None),
                 "played": r.played, "won": r.won, "drawn": r.drawn, "lost": r.lost,
@@ -160,6 +164,8 @@ def _competitions(save: Any, club_uid: int, ours: list[dict[str, Any]], league_i
             "roundCode": None if f.round is None else getattr(f.round, "raw", None),
             "home": f.home_club_name or "Unknown",
             "away": f.away_club_name or "Unknown",
+            "homeUid": f.home_club_uid,
+            "awayUid": f.away_club_uid,
             "homeGoals": f.home_goals,
             "awayGoals": f.away_goals,
             "played": bool(f.played),
@@ -173,6 +179,7 @@ def _competitions(save: Any, club_uid: int, ours: list[dict[str, Any]], league_i
             {
                 "position": r.position,
                 "club": r.club_name or "Unknown",
+                "clubUid": r.club_uid,
                 "isUs": r.club_uid == club_uid and r.team_slot in (0, None),
                 "played": r.played, "won": r.won, "drawn": r.drawn, "lost": r.lost,
                 "gf": r.goals_for, "ga": r.goals_against, "points": r.points,
@@ -184,6 +191,44 @@ def _competitions(save: Any, club_uid: int, ours: list[dict[str, Any]], league_i
         # Our own group first.
         comp["tables"].sort(key=lambda t: not any(r["isUs"] for r in t["rows"]))
     return list(comps.values())
+
+
+def _club_book(save: Any, uids: set[int]) -> list[dict[str, Any]]:
+    """FM ids of the clubs the app shows, for the user's own logo and stadium graphics packs.
+
+    Packs name files by these ids: club logos by club uid, stadium pictures by stadium uid. A
+    club's home ground is the ground its first team plays most home matches at.
+    """
+    grounds: dict[int, dict[int, int]] = {}
+    for f in save.fixtures():
+        if f.stadium_uid is None or f.home_club_uid is None or f.home_team_slot not in (0, None):
+            continue
+        counts = grounds.setdefault(f.home_club_uid, {})
+        counts[f.stadium_uid] = counts.get(f.stadium_uid, 0) + 1
+    missing = None  # filled on first need: the stadium table knows each ground's home clubs
+    out = []
+    for club in save.clubs():
+        # By uid, never by name: several clubs can share a name (a women's side, say).
+        if club.uid not in uids:
+            continue
+        counts = grounds.get(club.uid)
+        if not counts:
+            if missing is None:
+                missing = {}
+                try:
+                    for st in save.stadiums():
+                        for home in st.home_club_uids or ():
+                            missing.setdefault(home, {})[st.uid] = st.total_capacity or 0
+                except Exception:  # noqa: BLE001 - a picture is never worth a failed import
+                    pass
+            counts = missing.get(club.uid)
+        out.append({
+            "uid": club.uid,
+            "name": club.name,
+            "short": club.short_name,
+            "stadiumUid": max(counts, key=counts.get) if counts else None,
+        })
+    return out
 
 
 def _squad(save: Any, club_uid: int) -> list[dict[str, Any]]:
@@ -510,7 +555,7 @@ def _rivals(save: Any, club_uid: int) -> list[dict[str, Any]]:
             continue
         club = clubs[by_index[struct.unpack_from("<I", row)[0]]]
         if club.uid != club_uid and all(r["name"] != club.name for r in out):
-            out.append({"name": club.name, "level": row[8], "intensity": row[12]})
+            out.append({"name": club.name, "uid": club.uid, "level": row[8], "intensity": row[12]})
     out.sort(key=lambda r: -r["intensity"])
     return out
 
@@ -615,6 +660,7 @@ def summarise(path: str, club_uid: int | None = None, club_name: str | None = No
             "offers": [],
             "injuries": [],
             "competitions": [],
+            "clubBook": [],
             "names": {"nationDbId": None, "competitionDbIds": {}},
             "warnings": c.warnings,
         }
@@ -657,6 +703,14 @@ def summarise(path: str, club_uid: int | None = None, club_name: str | None = No
         result["club"]["rivals"] = c.run("rivals", lambda: _rivals(save, uid), [])
         result["club"]["localRivals"] = c.run("rivals", lambda: _local_rivals(save, record, result["fixtures"]), [])
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
+        uids = {uid}
+        uids.update(u for f in result["fixtures"] for u in (f["homeUid"], f["awayUid"]))
+        uids.update(u for comp in result["competitions"] for m in comp["matches"] for u in (m["homeUid"], m["awayUid"]))
+        uids.update(r["clubUid"] for comp in result["competitions"] for t in comp["tables"] for r in t["rows"])
+        uids.update(r["clubUid"] for r in (result["table"] or {}).get("rows", []))
+        uids.update(r["uid"] for r in result["club"]["rivals"])
+        uids.discard(None)
+        result["clubBook"] = c.run("club ids", lambda: _club_book(save, uids), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
         return json.dumps(result)
     except BaseException:

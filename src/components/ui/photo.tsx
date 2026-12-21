@@ -1,5 +1,8 @@
 "use client";
 import { useState } from "react";
+import { useStadiumPicture } from "@/components/providers/graphics";
+import { useTouchline } from "@/components/providers/touchline";
+import type { Article } from "@/lib/types";
 
 // Free stock football photography (Unsplash licence). If an image cannot load,
 // we fall back to a pitch texture so layouts never break.
@@ -32,4 +35,26 @@ export function photoForCategory(category: string, seed = 0): PhotoKey {
   };
   const list = map[category] ?? ["stadium", "crowd", "ball"];
   return list[Math.abs(seed) % list.length];
+}
+
+/**
+ * A club's stadium from the user's own FM stadium pack when that folder is connected, otherwise
+ * the stock photo. `club` is the club whose ground to show (for a match, the home side).
+ */
+export function StadiumPhoto({ club, uid, name, className = "", alt = "" }: { club?: string | null; uid?: number | null; name: PhotoKey; className?: string; alt?: string }) {
+  const picture = useStadiumPicture(club, uid);
+  if (picture) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={picture} alt={alt} className={`object-cover ${className}`} />;
+  }
+  return <Photo name={name} className={className} alt={alt} />;
+}
+
+/** The ground behind a story: the home side's for a match, otherwise the save's own club. */
+export function ArticlePhoto({ article, className = "" }: { article: Article; className?: string }) {
+  const { save, events } = useTouchline();
+  const match = article.eventId ? events.find((e) => e.id === article.eventId)?.match : undefined;
+  const club = match?.homeTeam ?? save?.clubName;
+  const uid = club && club === save?.clubName ? save?.importedFrom?.clubUid : undefined;
+  return <StadiumPhoto club={club} uid={uid} name={photoForCategory(article.category, article.headline.length)} className={className} />;
 }

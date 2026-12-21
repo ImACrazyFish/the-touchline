@@ -5,8 +5,9 @@ import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { SaveForm } from "@/components/saves/save-form";
 import { AiPanel } from "@/components/settings/ai-panel";
+import { GraphicsPanel } from "@/components/settings/graphics-panel";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Crest } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
 import type { SaveInput } from "@/lib/types";
 
@@ -46,7 +47,7 @@ export default function SettingsPage() {
         <ul className="divide-y divide-line">
           {saves.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <Crest short={s.clubShort} colors={s.clubColors} size={30} />
+              <ClubCrest name={s.clubName} uid={s.importedFrom?.clubUid} short={s.clubShort} colors={s.clubColors} size={30} />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-sm font-medium text-chalk">{s.name} {s.id === save?.id && <Badge tone="green">Active</Badge>} {s.isDemo && <Badge>Sample</Badge>}</p>
                 <p className="text-xs text-fog">{s.clubName} · {s.league} · {s.season}</p>
@@ -68,6 +69,8 @@ export default function SettingsPage() {
           {saves.length === 0 && <li className="px-5 py-6 text-sm text-fog">No saves yet.</li>}
         </ul>
       </Panel>
+
+      <GraphicsPanel />
 
       <AiPanel />
 

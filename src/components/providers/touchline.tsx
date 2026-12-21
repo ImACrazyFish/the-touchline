@@ -10,7 +10,8 @@ import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
-import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
+import { buildImportPlan, leagueKey, type CompetitionNames } from "@/lib/fm-import/map";
+import { rememberIds } from "@/lib/fm-graphics/ids";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
 import { rivalryFacts, rivalryReport } from "@/lib/rivalry";
@@ -349,6 +350,8 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async importFmSave(summary, input, names, opts = {}) {
       const { intoSaveId, autoWrite = true, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
+      const league = leagueKey(summary);
+      rememberIds(summary, { ...names, ...(league && input.league ? { [league]: input.league } : {}) }, input.country);
       const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
       let target: Save;
       let fresh = plan.events;
