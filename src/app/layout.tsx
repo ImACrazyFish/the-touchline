@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Inter, Newsreader } from "next/font/google";
 import { AppShell } from "@/components/layout/app-shell";
+import { GraphicsProvider } from "@/components/providers/graphics";
 import { ToastProvider } from "@/components/providers/toast";
 import { TouchlineProvider } from "@/components/providers/touchline";
 import "./globals.css";
@@ -24,7 +25,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<div className="min-h-dvh bg-ink" />}>
           <ToastProvider>
             <TouchlineProvider>
-              <AppShell>{children}</AppShell>
+              <GraphicsProvider>
+                <AppShell>{children}</AppShell>
+              </GraphicsProvider>
             </TouchlineProvider>
           </ToastProvider>
         </Suspense>

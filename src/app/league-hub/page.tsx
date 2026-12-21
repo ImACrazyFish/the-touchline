@@ -7,7 +7,7 @@ import { useToast } from "@/components/providers/toast";
 import { useTouchline } from "@/components/providers/touchline";
 import { ShareCardButton } from "@/components/share/share-card";
 import { ButtonLink } from "@/components/ui/button";
-import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Badge, EmptyState, PageHeader, Panel, PanelHeader, Skeleton } from "@/components/ui/panel";
 import { isChapterArticle } from "@/lib/documentary/chapters";
 import { date, outcomeClass, shortDate } from "@/lib/format";
@@ -99,7 +99,7 @@ export default function LeagueHubPage() {
 }
 
 function MemberCrest({ m, size }: { m: HubMember; size: number }) {
-  return <Crest short={m.save?.clubShort ?? shortFor(m.clubName)} colors={m.save?.clubColors ?? colorsFor(m.clubName)} size={size} />;
+  return <ClubCrest name={m.clubName} uid={m.clubUid} short={m.save?.clubShort} colors={m.save?.clubColors} size={size} />;
 }
 
 function Managers({ members, matches, onOpen }: { members: HubMember[]; matches: HubMatch[]; onOpen: (m: HubMember) => void }) {
