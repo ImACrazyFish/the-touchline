@@ -14,6 +14,8 @@ const Body = z.object({
     insights: z.array(z.string()).optional(), facts: z.array(z.object({ kind: z.string(), text: z.string(), n: z.number().optional(), player: z.string().optional() })).optional(), next: z.string().nullable().optional() }),
   angle: z.enum(["news", "match_report", "transfer", "analysis", "opinion"]).optional(),
   variant: z.number().int().min(0).max(20).optional(),
+  special: z.object({ kind: z.enum(["big_win", "upset", "title", "relegation", "cup_win"]), note: z.string().max(600) }).optional(),
+  period: z.object({ months: z.union([z.literal(1), z.literal(3)]), label: z.string(), lines: z.array(z.string().max(1000)).max(30) }).passthrough().optional(),
 });
 
 export async function POST(req: Request) {

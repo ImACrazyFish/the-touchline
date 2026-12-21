@@ -227,7 +227,7 @@ export default function YearInReviewPage() {
           ) : <p className="px-5 py-6 text-sm text-fog">No stories were filed this season.</p>}
         </Panel>
         <Panel>
-          <PanelHeader kicker="The terraces" title={fansVerdict ? "The fans' verdict" : "Most-liked fan posts"} href="/fan-reactions" />
+          <PanelHeader kicker="The terraces" title={fansVerdict ? "The fans' verdict" : "Most-liked fan posts"} />
           {(fansVerdict?.posts ?? coverage?.posts ?? []).slice(0, 6).map((p, i) => <FanPostCard key={i} p={p} />)}
           {!fansVerdict && !coverage?.posts.length && <p className="px-5 py-6 text-sm text-fog">The fans will have their say when the review is written.</p>}
         </Panel>
