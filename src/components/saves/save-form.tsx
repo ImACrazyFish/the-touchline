@@ -91,8 +91,8 @@ export function SaveForm({ initial, submitLabel, onSubmit }: { initial: SaveInpu
               <Field label="League position"><Input type="number" min={1} value={s.leaguePosition} onChange={(e) => set("leaguePosition", Number(e.target.value))} /></Field>
               <Field label="Teams in league"><Input type="number" min={2} value={s.leagueSize} onChange={(e) => set("leagueSize", Number(e.target.value))} /></Field>
             </div>
-            <Field label="Transfer budget (€m)"><Input type="number" min={0} step={0.1} value={s.transferBudget / 1_000_000} onChange={(e) => set("transferBudget", Math.round(Number(e.target.value) * 1_000_000))} /></Field>
-            <Field label="Wage budget (€k per week)"><Input type="number" min={0} value={s.wageBudget / 1_000} onChange={(e) => set("wageBudget", Math.round(Number(e.target.value) * 1_000))} /></Field>
+            <Field label="Transfer budget (€m)"><Input type="number" min={0} step="any" value={s.transferBudget / 1_000_000} onChange={(e) => set("transferBudget", Math.round(Number(e.target.value) * 1_000_000))} /></Field>
+            <Field label="Wage budget (€k per week)"><Input type="number" min={0} step="any" value={s.wageBudget / 1_000} onChange={(e) => set("wageBudget", Math.round(Number(e.target.value) * 1_000))} /></Field>
           </div>
         </fieldset>
         <Button type="submit" loading={busy}>{submitLabel}</Button>

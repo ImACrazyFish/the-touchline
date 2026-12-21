@@ -124,7 +124,7 @@ export function budgetsFrom(s: FmSaveSummary, base: Pick<SaveInput, "wageBudget"
   return {
     wageBudget: weekly ? Math.max(1000, Math.round(weekly / 1000) * 1000) : base.wageBudget,
     // A negative figure means the budget is overspent: nothing left to spend.
-    transferBudget: fin ? Math.max(0, Math.round(fin.transferBudget / 100_000) * 100_000) : base.transferBudget,
+    transferBudget: fin ? Math.max(0, Math.round(fin.transferBudget / 1000) * 1000) : base.transferBudget,
   };
 }
 
