@@ -2,10 +2,11 @@
 import { leagueKey, type CompetitionNames } from "./map";
 import type { FmSaveSummary } from "./types";
 import type { SaveInput } from "../types";
+import { nationName } from "./fm-nations";
 
-// FM saves store no league, cup or country names, only the game database's ids, which are the
-// same in every save. Whatever the user types once is remembered here by those ids, so the next
-// import (of this save or any other in the same leagues) fills itself in.
+// FM's database section stores no league, cup or country names, only ids that are the same in
+// every save. Names come from the save's own news (see touchline_reader.py), a built-in country
+// list, and whatever the user typed before, remembered here by those ids.
 
 const KEY = "touchline:fm-names";
 
@@ -25,20 +26,30 @@ function load(): NameBook {
 const dbId = (s: FmSaveSummary, competitionKey: string | null) =>
   competitionKey ? s.names?.competitionDbIds?.[competitionKey] : undefined;
 
-/** Country, league and cup names we already know for this save. */
+/**
+ * Country, league and cup names for this save, with nothing to type: the names the save itself
+ * mentions win, then what the user confirmed before, then the country of the competition.
+ */
 export function knownNames(s: FmSaveSummary): { country?: string; league?: string; competitions: CompetitionNames } {
   const book = load();
+  const fromSave = s.names?.competitionNames ?? {};
+  const nationOf = s.names?.competitionNationDbIds ?? {};
+  const leagueId = dbId(s, leagueKey(s));
+  const country = nationName(s.names?.nationDbId) ?? (s.names?.nationDbId != null ? book.nations[String(s.names.nationDbId)] : undefined);
+  const nameFor = (id: number | undefined, isLeague: boolean): string | undefined => {
+    if (id == null) return undefined;
+    const named = fromSave[String(id)] ?? book.competitions[String(id)];
+    if (named) return named;
+    const home = nationName(nationOf[String(id)]);
+    if (home) return isLeague ? `${home} league` : `${home} cup`;
+    return isLeague && country ? `${country} league` : undefined;
+  };
   const competitions: CompetitionNames = {};
   for (const [key, id] of Object.entries(s.names?.competitionDbIds ?? {})) {
-    const name = book.competitions[String(id)];
+    const name = nameFor(id, String(id) === String(leagueId));
     if (name) competitions[key] = name;
   }
-  const league = dbId(s, leagueKey(s));
-  return {
-    country: s.names?.nationDbId != null ? book.nations[String(s.names.nationDbId)] : undefined,
-    league: league != null ? book.competitions[String(league)] : undefined,
-    competitions,
-  };
+  return { country, league: nameFor(leagueId, true), competitions };
 }
 
 /** Store what the user confirmed so later imports don't ask again. */

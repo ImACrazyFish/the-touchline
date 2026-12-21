@@ -347,13 +347,92 @@ def _injuries(save: Any, club_uid: int) -> list[dict[str, Any]]:
     return out
 
 
-def _names(save: Any, record: Any, table: dict[str, Any] | None) -> dict[str, Any]:
-    """Database ids the app uses to remember the names a save doesn't store."""
+_U32 = struct.Struct("<I")
+
+
+def _ref_names(buf: Any, wanted: set[int]) -> dict[int, tuple[str, str, int | None]]:
+    """Competition names from the save's own references to them.
+
+    FM writes no competition names into its database section, but news items and a few other
+    managers store each competition they mention as: database id (u32), local nation id (u32),
+    nation database id (u32), continent (u32), a flag byte, then the long and short names as
+    u32-length-prefixed UTF-8 and a 0x02 byte. Worked out from FM26 and FM27 saves; the names
+    are in the game's language. Returns {database id: (long name, short name, nation db id)}.
+    """
+    out: dict[int, tuple[str, str, int | None]] = {}
+    size = len(buf)
+    for db_id in wanted:
+        needle = _U32.pack(db_id)
+        at = buf.find(needle)
+        tries = 0
+        while at >= 0 and tries < 50000:
+            tries += 1
+            start = at + 17
+            if start + 8 <= size:
+                continent = _U32.unpack_from(buf, at + 12)[0]
+                n1 = _U32.unpack_from(buf, start)[0]
+                if (continent < 16 or continent == 0xFFFFFFFF) and 1 <= n1 <= 80 and start + 8 + n1 <= size:
+                    n2 = _U32.unpack_from(buf, start + 4 + n1)[0]
+                    end = start + 8 + n1 + n2
+                    if 1 <= n2 <= 80 and end < size and buf[end] == 2:
+                        try:
+                            long_name = bytes(buf[start + 4:start + 4 + n1]).decode()
+                            short_name = bytes(buf[start + 8 + n1:end]).decode()
+                        except UnicodeDecodeError:
+                            long_name = ""
+                        if long_name.isprintable() and short_name.isprintable() and long_name.strip():
+                            nation = _U32.unpack_from(buf, at + 8)[0]
+                            out[db_id] = (long_name, short_name, None if nation == 0xFFFFFFFF else nation)
+                            break
+            at = buf.find(needle, at + 1)
+    return out
+
+
+def _display_name(long_name: str, short_name: str) -> str:
+    """The short name ("Eredivisie" for "VriendenLoterij Eredivisie") unless it is abbreviated."""
+    short = short_name.strip()
+    if len(short) < 4 or "." in short:
+        return long_name.strip()
+    return short
+
+
+def _names(save: Any, record: Any, table: dict[str, Any] | None, fixtures: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Database ids the app keys names on, and the competition names the save itself mentions."""
     nations = {n.nation_id: n.database_id for n in save.nations()}
     comps = {c.id: c.database_id for c in save.competitions()}
+    ours = {f["competitionId"] for f in (fixtures or [])}
+    if table:
+        ours.add(table.get("competitionId"))
+    wanted = {comps[c] for c in ours if comps.get(c) is not None}
+    found: dict[int, tuple[str, str, int | None]] = {}
+    ctx = save._context  # private: fmsave doesn't read these sections
+    for section in ctx.info.section_schemas:
+        missing = wanted - set(found)
+        if not missing:
+            break
+        try:
+            with ctx.section(section) as buf:
+                found.update(_ref_names(buf, missing))
+        except Exception:  # noqa: BLE001 - a section we can't open just names nothing
+            continue
+    comp_nations = {k: v[2] for k, v in found.items() if v[2] is not None}
+    # Competitions the save never names: when every club we met in one comes from the same
+    # country, it is that country's competition (a league or domestic cup); else continental.
+    unnamed = {cid for cid in ours if comps.get(cid) is not None and comps[cid] not in found}
+    if unnamed and record is not None:
+        club_nation = {c.uid: c.nation_id for c in save.clubs()}
+        seen: dict[int, set[Any]] = {}
+        for f in save.fixtures():
+            if f.competition_id in unnamed and record.uid in (f.home_club_uid, f.away_club_uid):
+                seen.setdefault(f.competition_id, set()).update({club_nation.get(f.home_club_uid), club_nation.get(f.away_club_uid)})
+        for cid, ids in seen.items():
+            if len(ids) == 1 and None not in ids and nations.get(next(iter(ids))) is not None:
+                comp_nations[comps[cid]] = nations[next(iter(ids))]
     return {
         "nationDbId": None if record is None or record.nation_id is None else nations.get(record.nation_id),
         "competitionDbIds": {str(k): v for k, v in comps.items() if v is not None},
+        "competitionNames": {str(k): _display_name(v[0], v[1]) for k, v in found.items()},
+        "competitionNationDbIds": {str(k): v for k, v in comp_nations.items()},
     }
 
 
@@ -571,7 +650,7 @@ def summarise(path: str, club_uid: int | None = None, club_name: str | None = No
         result["transfers"] = c.run("transfers", lambda: _transfers(save, uid, info.game_date), [])
         result["offers"] = c.run("transfer offers", lambda: _offers(save, uid), [])
         result["injuries"] = c.run("injuries", lambda: _injuries(save, uid), [])
-        result["names"] = c.run("names", lambda: _names(save, record, result["table"]), {"nationDbId": None, "competitionDbIds": {}})
+        result["names"] = c.run("names", lambda: _names(save, record, result["table"], result["fixtures"]), {"nationDbId": None, "competitionDbIds": {}})
         result["club"]["wageBill"] = c.run("wages", lambda: _wage_bill(save, uid), None)
         result["club"]["finances"] = c.run("finances", lambda: _finances(save, uid), None)
         result["club"]["tactic"] = c.run("tactics", lambda: _tactic(save, uid), None)
