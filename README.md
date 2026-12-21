@@ -48,7 +48,7 @@ newsroom writes match reports, transfer and injury stories, a season round-up an
 by itself. "Sync with FM" (Chrome/Edge) re-reads the same file in one click and only adds what's new.
 FM saves don't store competition, nation or league names, so the import asks once and remembers
 them by the game's database ids.
-Supabase users need migration `0003_fm_import.sql`.
+Supabase users need migrations `0003_fm_import.sql` and `0004_competitions.sql`.
 
 ## How it fits together
 
