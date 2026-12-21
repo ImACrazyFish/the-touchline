@@ -15,6 +15,8 @@ export interface GenerateArticleRequest {
   special?: Special;
   /** A form analysis over the last month or three months. */
   period?: PeriodReport;
+  /** A feature on one player, from his profile page. `story` is the profile's own text, for the template writer. */
+  player?: { name: string; facts: string[]; story: string[] };
 }
 
 const PUBLICATIONS = [
@@ -139,7 +141,13 @@ const SPECIAL_NOTE: Record<Special["kind"], string> = {
   cup_win: "A CUP-WIN FEATURE: the club has won a cup final. The final itself (score and scorers are in the brief), the road to the final from earlier results, the heroes, and what the trophy means.",
 };
 
-export function buildUserPrompt({ save, event, context, angle, variant, special, period }: GenerateArticleRequest): string {
+export function buildUserPrompt({ save, event, context, angle, variant, special, period, player }: GenerateArticleRequest): string {
+  if (player) {
+    const lines = [...saveBrief(save, context, event.date), "", `PLAYER FILE ON ${player.name} (verified facts):`, ...player.facts.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
+    lines.push(`ANGLE: a player feature on ${player.name}. Open with the one thing that defines his time at the club so far, then tell his story in order: how he arrived, the matches that shaped him, his numbers and whether he is rising or fading, and what comes next. Keep the focus on him, not on the team. Category: Feature.`);
+    lines.push(`Suggested publications: ${PUBLICATIONS.join(", ")}.`);
+    return lines.join("\n");
+  }
   if (period) {
     const lines = [...saveBrief(save, context, period.to), "", "FORM ANALYSIS BRIEF (verified numbers):", ...period.lines.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
     lines.push(`ANGLE: an analysis piece on ${save.clubName}'s ${period.label}. Open with a clear verdict (improving, stalling, in crisis, flying), then prove it: the record and points per game, the comparison with the period before, who has carried the team and who has dipped, squad changes and injuries, and the league position. End with what has to change or continue. Category: Analysis.`);

@@ -1,22 +1,24 @@
 "use client";
 import { ArrowLeft, Check, Link2, PenLine, Sparkles, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { use, useState } from "react";
+import { use, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { ArticleReactions } from "@/components/fans/article-reactions";
 import { ArticleCard } from "@/components/newsroom/article-card";
+import { ShareCardButton } from "@/components/share/share-card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { Badge, EmptyState } from "@/components/ui/panel";
 import { WriterBadge } from "@/components/ui/writer-badge";
 import { Photo, photoForCategory } from "@/components/ui/photo";
 import { date, readingTime } from "@/lib/format";
+import { playerHref, playerIndex } from "@/lib/players";
 
 export default function ArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI } = useTouchline();
+  const { save, articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const a = articles.find((x) => x.id === id);
@@ -24,6 +26,8 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
   const [draft, setDraft] = useState({ headline: "", subheadline: "", body: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [rewriting, setRewriting] = useState(false);
+
+  const players = useMemo(() => new Set(save ? playerIndex(save, events).map((p) => p.name) : []), [save, events]);
 
   if (!a) {
     return (
@@ -52,6 +56,7 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
             <Button variant="ghost" icon={<Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />} onClick={() => updateArticle(a.id, { favourite: !a.favourite })} className={a.favourite ? "!text-draw" : ""}>
               {a.favourite ? "Favourite" : "Mark favourite"}
             </Button>
+            {!editing && <ShareCardButton article={a} />}
             {a.source === "demo" && !editing && canRewrite(a) && (
               <Button variant="ghost" loading={rewriting} icon={<Sparkles className="size-4" />} onClick={async () => {
                 setRewriting(true);
@@ -102,7 +107,7 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
             {(event || a.tags.length > 0) && (
               <footer className="mt-10 space-y-3 border-t border-line pt-5 text-sm">
                 {event && <p className="text-fog">Based on: <span className="text-chalk">{event.title}</span> ({date(event.date)})</p>}
-                {a.tags.length > 0 && <div className="flex flex-wrap gap-1.5">{a.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>}
+                {a.tags.length > 0 && <div className="flex flex-wrap gap-1.5">{a.tags.map((t) => (players.has(t) ? <Link key={t} href={playerHref(t)} className="hover:brightness-125"><Badge tone="green">{t}</Badge></Link> : <Badge key={t}>{t}</Badge>))}</div>}
               </footer>
             )}
           </article>

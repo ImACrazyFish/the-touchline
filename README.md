@@ -79,6 +79,12 @@ supabase/migrations/      database schema with RLS
 
 **Fan reactions under every story.** The first time a story is opened, a feed of supporters, rivals, pundits and journalists reacting to it is written and kept with the story.
 
+**Player profiles.** `/players` lists the squad; each player has a ratings trend, a career story, a timeline and every article that names him (`lib/players.ts`). The squad and its season totals are stored with the import info on the save, so no migration is needed.
+
+**League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync all managers" reads the file once and imports or updates every human manager. Saves live per browser or account, so friends see the hub on the device that imported it.
+
+**Headline cards.** `lib/share-card.ts` draws a story as a 1080x1080 PNG in the browser, to copy, download or share.
+
 **Facts are locked.** The prompt marks scores, scorers, fees and dates as fixed, and tells the model not to name scorers when none were given.
 
 ## Status

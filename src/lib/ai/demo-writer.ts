@@ -656,12 +656,29 @@ function periodAnalysis(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Dr
   return { headline, subheadline, body: paras.join("\n\n"), category: "Analysis", tags: [club, ...scorers.slice(0, 2).map((x) => x.name)] };
 }
 
+// ---- Player features ----------------------------------------------------------------------
+
+function playerFeature(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Draft {
+  const { save, player, context } = req;
+  const p = player!;
+  const sur = surname(p.name);
+  const body = [...p.story, ...(context.next ? [`Next up for ${save.clubName} is ${context.next}.`] : [])];
+  return {
+    headline: pick([`${p.name}: the story so far at ${save.clubName}`, `Inside ${sur}'s time at ${save.clubName}`, `${sur} in focus: the matches that shaped him`]),
+    subheadline: `The numbers and the turning points behind ${sur}'s career under ${save.managerName}`,
+    body: body.join("\n\n"),
+    category: "Feature",
+    tags: [p.name, save.clubName],
+  };
+}
+
 export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
   const { event } = req;
   const seed = hash(event.id + event.title) + (req.variant ?? 0) * 7919;
   const pick = chooser(seed);
   const draft =
-    req.period ? periodAnalysis(req, pick)
+    req.player ? playerFeature(req, pick)
+    : req.period ? periodAnalysis(req, pick)
     : req.special && event.match && (req.special.kind === "big_win" || req.special.kind === "upset") ? matchFeature(req, pick)
     : event.type === "trophy" || event.type === "relegation" ? seasonFeature(req, pick)
     : event.match ? matchReport(req, pick)
