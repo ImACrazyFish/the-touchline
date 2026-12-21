@@ -107,9 +107,16 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     leaguePosition: us?.position ?? club?.lastLeaguePosition ?? base.leaguePosition,
     ...budgetsFrom(s, base),
     style: styleFrom(s) ?? base.style,
-    rivals: base.rivals.length ? base.rivals : (s.club?.localRivals ?? []),
+    rivals: rivalsFrom(s, base),
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
+}
+
+/** FM's own rivals list wins; otherwise keep what the user set, then fall back to same-city opponents. */
+export function rivalsFrom(s: FmSaveSummary, base: SaveInput): string[] {
+  const fm = (s.club?.rivals ?? []).map((r) => r.name);
+  if (fm.length) return fm;
+  return base.rivals.length ? base.rivals : (s.club?.localRivals ?? []);
 }
 
 function leagueSizeFromFixtures(s: FmSaveSummary): number | null {

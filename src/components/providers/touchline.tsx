@@ -288,6 +288,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         target = await store.updateSave(intoSaveId, {
           currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
           leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom, style: input.style,
+          ...(summary.club?.rivals?.length ? { rivals: input.rivals } : {}),
           ...(summary.club?.finances || summary.club?.wageBill ? { wageBudget: input.wageBudget, transferBudget: input.transferBudget } : {}),
         });
         const known = new Set((await store.listEvents(intoSaveId)).map((e) => e.externalKey).filter(Boolean));

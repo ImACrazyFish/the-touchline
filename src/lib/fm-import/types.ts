@@ -119,6 +119,8 @@ export interface FmSaveSummary {
     lastLeaguePosition: number | null;
     wageBill?: number | null;
     tactic?: { name: string; style: string; mentality: string | null } | null;
+    /** Rivals from FM's Club Info, strongest first. */
+    rivals?: { name: string; level: number; intensity: number }[];
     localRivals?: string[];
     finances?: { month: string; balance: number; wageBudget: number; wagePayroll: number; transferBudget: number } | null;
   } | null;

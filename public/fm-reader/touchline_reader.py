@@ -11,6 +11,7 @@ fails adds a warning instead of failing the whole import.
 from __future__ import annotations
 
 import json
+import struct
 import warnings
 from datetime import date
 from typing import Any
@@ -334,6 +335,53 @@ def _tactic(save: Any, club_uid: int) -> dict[str, Any] | None:
     t = min(rows, key=lambda x: (x.team_slot if x.team_slot is not None else 99, x.index))
     return {"name": t.name, "style": t.style_name, "mentality": _label(t.mentality)}
 
+_RELATION_BYTES = 16
+_RELATION_CLUB = 1
+_RELATION_RIVAL = 5
+
+
+def _relations(record: bytes, valid: Any) -> list[bytes]:
+    """The club's relationship list, the last structure of its club record.
+
+    fmsave doesn't decode it. Worked out from real FM26/FM27 saves: a count byte, then
+    16-byte entries (target u32, 4 zero bytes, level u8, 0, kind u8, type u8, intensity u8,
+    2 more bytes, 0xff), followed by 2 trailing bytes. kind 1 is a club (target is its club
+    index) and type 5 is a rivalry, which matches FM's Club > Club Info > Rivals.
+    """
+    for at in range(len(record) - 3, -1, -1):
+        n = record[at]
+        end = at + 1 + n * _RELATION_BYTES
+        if n == 0 or end > len(record) or len(record) - end != 2:
+            continue
+        rows = [record[at + 1 + k * _RELATION_BYTES: at + 1 + (k + 1) * _RELATION_BYTES] for k in range(n)]
+        if all(r[4:8] == b"\0\0\0\0" and r[15] == 0xFF for r in rows) and all(
+            valid(struct.unpack_from("<I", r)[0]) for r in rows if r[10] == _RELATION_CLUB
+        ):
+            return rows
+    return []
+
+
+def _rivals(save: Any, club_uid: int) -> list[dict[str, Any]]:
+    """The club's rivals as FM stores them, strongest first."""
+    ctx = save._context  # fmsave has no public API for raw club records
+    index = ctx.club_index()
+    span = next((x for x in index.record_spans if x.club_uid == club_uid), None)
+    if span is None:
+        return []
+    with ctx.section("game_db") as game_db:
+        record = bytes(memoryview(game_db)[span.record_start:span.record_end])
+    by_index = index.uid_by_club_index
+    clubs = {c.uid: c for c in save.clubs()}
+    out: list[dict[str, Any]] = []
+    for row in _relations(record, lambda i: i in by_index and by_index[i] in clubs):
+        if row[10] != _RELATION_CLUB or row[11] != _RELATION_RIVAL:
+            continue
+        club = clubs[by_index[struct.unpack_from("<I", row)[0]]]
+        if club.uid != club_uid and all(r["name"] != club.name for r in out):
+            out.append({"name": club.name, "level": row[8], "intensity": row[12]})
+    out.sort(key=lambda r: -r["intensity"])
+    return out
+
 
 def _local_rivals(save: Any, record: Any, fixtures: list[dict[str, Any]]) -> list[str]:
     """Clubs from the same city that we actually play: the save has no rivals list fmsave can read."""
@@ -392,6 +440,7 @@ def summarise(path: str) -> str:
         result["club"]["wageBill"] = c.run("wages", lambda: _wage_bill(save, uid), None)
         result["club"]["finances"] = c.run("finances", lambda: _finances(save, uid), None)
         result["club"]["tactic"] = c.run("tactics", lambda: _tactic(save, uid), None)
+        result["club"]["rivals"] = c.run("rivals", lambda: _rivals(save, uid), [])
         result["club"]["localRivals"] = c.run("rivals", lambda: _local_rivals(save, record, result["fixtures"]), [])
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
