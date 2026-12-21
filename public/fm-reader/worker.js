@@ -33,12 +33,26 @@ async function boot() {
   reader = pyodide.pyimport("touchline_reader");
 }
 
+let mounted = null; // the File now mounted at /save, kept so another club of it reads quickly
+
 function unmount() {
+  try { reader?.forget(); } catch { /* nothing open */ }
   try { pyodide.FS.unmount("/save"); } catch { /* nothing mounted */ }
+  mounted = null;
+}
+
+const sameFile = (a, b) => a && b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+function mount(file) {
+  if (sameFile(mounted, file)) return;
+  unmount();
+  pyodide.FS.mkdirTree("/save");
+  pyodide.FS.mount(pyodide.FS.filesystems.WORKERFS, { files: [file] }, "/save");
+  mounted = file;
 }
 
 onmessage = async ({ data }) => {
-  if (data.type !== "read") return;
+  if (data.type !== "read" && data.type !== "search") return;
   try {
     ready ??= boot();
     await ready;
@@ -48,17 +62,23 @@ onmessage = async ({ data }) => {
     return;
   }
   const file = data.file;
-  unmount();
-  pyodide.FS.mkdirTree("/save");
-  pyodide.FS.mount(pyodide.FS.filesystems.WORKERFS, { files: [file] }, "/save");
   try {
-    postMessage({ type: "stage", stage: "Reading your save" });
-    const answer = JSON.parse(reader.call("/save/" + file.name));
-    if (answer.error) postMessage({ type: "error", text: answer.error });
-    else postMessage({ type: "done", summary: answer.ok });
+    mount(file);
+    const path = "/save/" + file.name;
+    if (data.type === "search") {
+      const answer = JSON.parse(reader.search(path, data.query ?? ""));
+      if (answer.error) postMessage({ type: "error", text: answer.error });
+      else postMessage({ type: "done", clubs: answer.ok });
+      return;
+    }
+    postMessage({ type: "stage", stage: data.clubName || data.clubUid != null ? "Reading this club's season" : "Reading your save" });
+    const answer = JSON.parse(reader.call(path, data.clubUid ?? undefined, data.clubName ?? undefined));
+    if (answer.error) {
+      unmount();
+      postMessage({ type: "error", text: answer.error });
+    } else postMessage({ type: "done", summary: answer.ok });
   } catch {
-    postMessage({ type: "error", text: "Something went wrong reading this save. Reload the page and try again." });
-  } finally {
     unmount();
+    postMessage({ type: "error", text: "Something went wrong reading this save. Reload the page and try again." });
   }
 };

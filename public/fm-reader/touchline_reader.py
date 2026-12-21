@@ -444,13 +444,80 @@ def _local_rivals(save: Any, record: Any, fixtures: list[dict[str, Any]]) -> lis
     return sorted({c.name for c in save.clubs() if c.city_id == record.city_id and c.uid != record.uid and c.name in opponents})
 
 
-def summarise(path: str) -> str:
+_OPEN: dict[str, Any] = {}
+
+
+def _open(path: str) -> Any:
+    """The save, kept open between calls so reading another club of the same file is quick."""
+    if _OPEN.get("path") != path:
+        forget()
+        _OPEN.update(path=path, save=fmsave.open(path))
+    return _OPEN["save"]
+
+
+def forget() -> None:
+    """Close the open save: the page calls this before mounting another file."""
+    save = _OPEN.pop("save", None)
+    _OPEN.clear()
+    if save is not None:
+        save.close()
+
+
+def _humans(save: Any, managed: list[Any]) -> list[dict[str, Any]]:
+    """Every human manager and their club, the first human first.
+
+    fmsave lists only the first human's club. The save summary also names the others: FM27 keeps
+    a profile per human (name, club short name, club database id), and both games store each
+    club's short name followed by its uid. Uses fmsave's private readers (pinned to 0.21.0).
+    """
+    from fmsave._layouts import SaveSummaryLayout, find_layout
+    from fmsave._version import read_structured_summary
+    from fmsave.readers.managed import _profile_links, _summary_links, find_managed_club_layouts
+
+    ctx = save._context
+    info = ctx.info
+    index = ctx.club_index()
+    with ctx.section("save_game_summary") as raw:
+        summary = bytes(raw)
+    layouts = find_managed_club_layouts(info.section_schemas, info.build)
+    links = []
+    if info.game == "FM27" and index.table_layout is not None:
+        layout = find_layout(SaveSummaryLayout, "save_game_summary", info.section_schemas.get("save_game_summary"), info.build).layout
+        structured = read_structured_summary(summary, layout, info.build)
+        if structured is not None:
+            links = list(_profile_links(structured.profiles, index))
+    if not links:
+        links = list(_summary_links(summary, layouts.summary_strings, index))
+    out: list[dict[str, Any]] = [
+        {"clubUid": m.club_uid, "clubName": m.club_name, "shortName": m.club_short_name, "managerName": m.manager_name}
+        for m in managed
+    ]
+    for link in links:
+        if all(h["clubUid"] != link.club.uid for h in out):
+            out.append({"clubUid": link.club.uid, "clubName": link.club.name, "shortName": link.club.short_name, "managerName": link.manager_name})
+    return out
+
+
+def find_clubs(path: str, query: str) -> str:
+    """Clubs whose name contains the query, for importing a club that isn't a human's."""
+    q = query.strip().lower()
+    if len(q) < 2:
+        return json.dumps([])
+    rows = [c for c in _open(path).clubs() if c.name and q in c.name.lower()]
+    rows.sort(key=lambda c: (-(c.reputation or 0), c.name))
+    return json.dumps([{"clubUid": c.uid, "clubName": c.name, "shortName": c.short_name} for c in rows[:20]])
+
+
+def summarise(path: str, club_uid: int | None = None, club_name: str | None = None) -> str:
+    """Everything the app imports for one club: the given one, else the first human manager's."""
     c = _Collector()
-    save = fmsave.open(path)
+    save = _open(path)
     try:
         info = save.info
         managed = c.run("managed club", lambda: list(save.managed_clubs()), [])
-        club = managed[0] if managed else None
+        humans = c.run("human managers", lambda: _humans(save, managed), [
+            {"clubUid": m.club_uid, "clubName": m.club_name, "shortName": m.club_short_name, "managerName": m.manager_name} for m in managed
+        ])
         result: dict[str, Any] = {
             "game": info.game,
             "build": info.build,
@@ -458,6 +525,8 @@ def summarise(path: str) -> str:
             "fmsave": fmsave.__version__,
             "saveName": info.save_name,
             "gameDate": _iso(info.game_date),
+            "humans": humans,
+            "clubUid": None,
             "club": None,
             "fixtures": [],
             "table": None,
@@ -470,15 +539,26 @@ def summarise(path: str) -> str:
             "names": {"nationDbId": None, "competitionDbIds": {}},
             "warnings": c.warnings,
         }
-        if club is None:
+        if club_uid is None and club_name:
+            same = [h for h in humans if h["clubName"] == club_name]
+            if not same:
+                same = [{"clubUid": x.uid} for x in save.clubs() if x.name == club_name][:1]
+            club_uid = same[0]["clubUid"] if same else None
+        if club_uid is None and humans:
+            club_uid = humans[0]["clubUid"]
+        if club_uid is None:
             return json.dumps(result)
-        uid = club.club_uid
+        uid = club_uid
+        result["clubUid"] = uid
+        own = next((m for m in managed if m.club_uid == uid), None)
+        human = next((h for h in humans if h["clubUid"] == uid), None)
         record = c.run("club", lambda: next((x for x in save.clubs() if x.uid == uid), None), None)
         result["club"] = {
-            "name": club.club_name,
-            "shortName": club.club_short_name,
-            "managerName": club.manager_name,
-            "balance": club.balance,
+            "name": record.name if record is not None else (human or {}).get("clubName", "Unknown"),
+            "shortName": record.short_name if record is not None else (human or {}).get("shortName", ""),
+            "managerName": (human or {}).get("managerName"),
+            "isHuman": human is not None,
+            "balance": own.balance if own is not None else None,
             "reputation": None if record is None else record.reputation,
             "lastLeaguePosition": None if record is None else record.last_league_position,
         }
@@ -500,8 +580,9 @@ def summarise(path: str) -> str:
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
         return json.dumps(result)
-    finally:
-        save.close()
+    except BaseException:
+        forget()  # a failed read may leave the save in a bad state
+        raise
 
 
 def friendly_error(error: BaseException) -> str:
@@ -520,8 +601,18 @@ def friendly_error(error: BaseException) -> str:
     return f"Something went wrong reading this save ({type(error).__name__})."
 
 
-def call(path: str) -> str:
+def call(path: str, club_uid: Any = None, club_name: Any = None) -> str:
     try:
-        return json.dumps({"ok": json.loads(summarise(path))})
+        # Anything but a number or a string (None, Pyodide's jsnull) means "not given".
+        uid = int(club_uid) if isinstance(club_uid, (int, float)) else None
+        name = club_name if isinstance(club_name, str) and club_name else None
+        return json.dumps({"ok": json.loads(summarise(path, uid, name))})
     except Exception as error:  # noqa: BLE001 - every error reaches the page as a message
+        return json.dumps({"error": friendly_error(error)})
+
+
+def search(path: str, query: str) -> str:
+    try:
+        return json.dumps({"ok": json.loads(find_clubs(path, query))})
+    except Exception as error:  # noqa: BLE001
         return json.dumps({"error": friendly_error(error)})

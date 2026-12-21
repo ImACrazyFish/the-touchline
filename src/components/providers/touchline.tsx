@@ -312,7 +312,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async importFmSave(summary, input, names, opts = {}) {
       const { intoSaveId, autoWrite = true, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
-      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
+      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
       let target: Save;
       let fresh = plan.events;
       onProgress?.("Saving your career");

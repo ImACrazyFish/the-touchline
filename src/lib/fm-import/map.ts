@@ -98,7 +98,7 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
   const us = s.table?.rows.find((r) => r.isUs);
   return {
     ...base,
-    name: s.saveName || (club ? `${club.name} career` : base.name),
+    name: saveNameFor(s) || base.name,
     clubName: club?.name ?? base.clubName,
     clubShort: (club?.shortName ?? "").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || base.clubShort,
     managerName: club?.managerName ?? base.managerName,
@@ -112,6 +112,16 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     rivalDetails: s.club?.rivals?.length ? s.club.rivals : base.rivalDetails,
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
+}
+
+/** The file's save name for the first human's career; "<manager> - <club>" for anyone else's. */
+function saveNameFor(s: FmSaveSummary): string {
+  const club = s.club;
+  const first = s.humans?.[0]?.clubUid;
+  const isFirst = s.clubUid == null || first == null || s.clubUid === first;
+  if (isFirst && s.saveName) return s.saveName;
+  if (!club) return s.saveName;
+  return club.managerName ? `${club.managerName} - ${club.shortName || club.name}` : `${club.name} career`;
 }
 
 /** FM's own rivals list wins; otherwise keep what the user set, then fall back to same-city opponents. */
