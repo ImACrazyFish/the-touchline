@@ -1,4 +1,4 @@
-import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput } from "../types";
+import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput, SquadPlayer } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
 import { cupWinEvent, leagueFinishEvent } from "../moments";
 
@@ -166,6 +166,19 @@ export function budgetsFrom(s: FmSaveSummary, base: Pick<SaveInput, "wageBudget"
     // A negative figure means the budget is overspent: nothing left to spend.
     transferBudget: fin ? Math.max(0, Math.round(fin.transferBudget / 1000) * 1000) : base.transferBudget,
   };
+}
+
+/** The squad with this season's totals, kept on the save for the player profiles. */
+export function squadFrom(s: FmSaveSummary): SquadPlayer[] {
+  const stats = new Map(s.stats.map((p) => [p.name, p]));
+  return s.squad.map((p) => {
+    const t = stats.get(p.name);
+    return {
+      name: p.name, age: p.age ?? undefined, position: p.positions.join("/") || undefined, value: p.value ?? undefined,
+      joined: p.joined ?? undefined, loanFrom: p.loanFrom ?? undefined,
+      season: t ? { apps: t.apps, goals: t.goals, assists: t.assists, rating: t.rating, potm: t.potm } : undefined,
+    };
+  });
 }
 
 const ROUND_LABEL: Record<string, string> = {

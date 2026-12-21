@@ -10,9 +10,10 @@ import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
-import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
+import { buildImportPlan, squadFrom, type CompetitionNames } from "@/lib/fm-import/map";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
+import { buildPlayerProfile, playerFacts } from "@/lib/players";
 import { rivalryFacts, rivalryReport } from "@/lib/rivalry";
 import { buildYearReview, reviewEventFor, reviewEventInput, seasonLabel, seasonsDueForReview } from "@/lib/review/year-review";
 import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
@@ -42,12 +43,18 @@ interface TouchlineState {
   writeFormAnalysis(months: 1 | 3): Promise<Article>;
   /** The fan reactions under an article: written once, then kept with the story. `fresh` writes a new set. */
   articleFanFeed(article: Article, opts?: { fresh?: boolean }): Promise<FanFeed>;
-  selectSave(id: string): void;
+  /** Switch to another save. Resolves once its stories and events are loaded. */
+  selectSave(id: string): Promise<void>;
+  /** Another save's events and articles, without switching to it. */
+  peekSave(id: string): Promise<{ events: SaveEvent[]; articles: Article[] }>;
+  /** Write a feature on one player from his profile, filed in the newsroom. */
+  writePlayerFeature(name: string): Promise<Article>;
   createSave(input: SaveInput): Promise<Save>;
   /** Create a save from a .fm file, or bring an existing save up to date with a newer copy of it. */
   importFmSave(
     summary: FmSaveSummary, input: SaveInput, names: CompetitionNames,
-    opts?: { intoSaveId?: string; autoWrite?: boolean; onProgress?: (text: string) => void },
+    /** `background` leaves the active save as it is, for importing other managers of the same file. */
+    opts?: { intoSaveId?: string; autoWrite?: boolean; background?: boolean; onProgress?: (text: string) => void },
   ): Promise<{ save: Save; added: number; fixtures: number; stories: number; review?: string }>;
   /** Write (or rewrite) the Year in Review for the season that starts in `year`. */
   writeYearReview(year: number, onProgress?: (text: string) => void): Promise<SaveEvent>;
@@ -150,8 +157,13 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const selectSave = useCallback((id: string) => {
     window.localStorage.setItem(ACTIVE_KEY, id);
     setActiveId(id);
-    loadSaveData(id).catch((err) => toast("error", (err as Error).message));
+    return loadSaveData(id).catch((err) => toast("error", (err as Error).message));
   }, [loadSaveData, toast]);
+
+  const peekSave = useCallback(async (id: string) => {
+    const [e, a] = await Promise.all([store.listEvents(id), store.listArticles(id)]);
+    return { events: e, articles: a };
+  }, [store]);
 
   /** POST to one of our AI routes, with the user's token when accounts are on. */
   const lastAiCall = useRef(0);
@@ -316,6 +328,24 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       setArticles((x) => [a, ...x]);
       return a;
     },
+    peekSave,
+    async writePlayerFeature(name) {
+      if (!save) throw new Error("No active save.");
+      const p = buildPlayerProfile(save, events, articles, name);
+      if (!p) throw new Error(`${name} isn't in this save.`);
+      // Like the form analysis, a feature has no event of its own: a stand-in carries the date and title.
+      const event: SaveEvent = {
+        id: `player-${name}-${save.currentDate}`, saveId: save.id, type: "milestone", title: `Player feature: ${name}`,
+        date: save.currentDate, players: [name], clubs: [], importance: 2, createdAt: new Date().toISOString(),
+      };
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event, context: contextFor({ date: save.currentDate, players: [name], clubs: [] }), angle: "analysis",
+        player: { name, facts: playerFacts(save, p), story: p.story },
+      });
+      const a = await store.addArticle(save.id, { ...draft, category: "Feature", tags: Array.from(new Set([name, ...draft.tags])), publishedAt: save.currentDate, source });
+      setArticles((x) => [a, ...x]);
+      return a;
+    },
     async articleFanFeed(article, opts) {
       if (!save) throw new Error("No active save.");
       // Feeds link to events (a database reference), so a story without one is matched on its headline.
@@ -347,9 +377,10 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return s;
     },
     async importFmSave(summary, input, names, opts = {}) {
-      const { intoSaveId, autoWrite = true, onProgress } = opts;
+      const { intoSaveId, autoWrite = true, background = false, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
-      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
+      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}),
+        ...(summary.humans?.length ? { humans: summary.humans.map((h) => ({ clubUid: h.clubUid, clubName: h.clubName, managerName: h.managerName })) } : {}), ...(summary.squad.length ? { squad: squadFrom(summary) } : {}) };
       let target: Save;
       let fresh = plan.events;
       onProgress?.("Saving your career");
@@ -383,9 +414,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
           review = seasonLabel(due);
         }
       }
-      window.localStorage.setItem(ACTIVE_KEY, target.id);
-      setActiveId(target.id);
-      await loadSaveData(target.id);
+      if (!background) {
+        window.localStorage.setItem(ACTIVE_KEY, target.id);
+        setActiveId(target.id);
+        await loadSaveData(target.id);
+      }
       return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
     },
     async writeChapter(plan, variant = 0) {

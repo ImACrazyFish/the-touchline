@@ -1,6 +1,7 @@
 "use client";
 import { Star } from "lucide-react";
 import Link from "next/link";
+import { ShareCardButton } from "@/components/share/share-card";
 import { Badge } from "@/components/ui/panel";
 import { WriterBadge } from "@/components/ui/writer-badge";
 import { Photo, photoForCategory } from "@/components/ui/photo";
@@ -22,11 +23,14 @@ export function ArticleCard({ a, onFavourite, showImage = true }: { a: Article; 
             <Badge tone={a.category === "Match Report" ? "green" : a.category === "Transfer News" ? "amber" : "neutral"}>{a.category}</Badge>
             <WriterBadge source={a.source} />
           </span>
-          {onFavourite && (
-            <button onClick={onFavourite} className={`relative z-10 transition-colors ${a.favourite ? "text-draw" : "text-mist hover:text-chalk"}`} aria-label={a.favourite ? "Remove from favourites" : "Mark as favourite"}>
-              <Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />
-            </button>
-          )}
+          <span className="flex items-center gap-2.5">
+            <ShareCardButton article={a} compact />
+            {onFavourite && (
+              <button onClick={onFavourite} className={`relative z-10 transition-colors ${a.favourite ? "text-draw" : "text-mist hover:text-chalk"}`} aria-label={a.favourite ? "Remove from favourites" : "Mark as favourite"}>
+                <Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />
+              </button>
+            )}
+          </span>
         </div>
         <h3 className="headline mt-3 text-xl font-semibold leading-snug text-chalk">
           <Link href={`/newsroom/${a.id}`} className="after:absolute after:inset-0 group-hover:text-pitch-100">{a.headline}</Link>
