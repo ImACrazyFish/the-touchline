@@ -15,13 +15,13 @@ Open http://localhost:3000. With no keys set the app runs in **demo mode**: a fi
 
 Copy `.env.example` to `.env.local` and fill in what you have. Each part works on its own.
 
-### AI stories (OpenAI)
+### AI stories (Gemini, free, or OpenAI)
 
-1. Create an API key at platform.openai.com.
-2. Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`).
-3. Restart `npm run dev`. The demo banner changes and new drafts say "written by AI".
+1. For free: create a Gemini key at aistudio.google.com/apikey and set `GEMINI_API_KEY`. The default model is Gemini Flash-Lite (about 15 requests a minute and 500 a day on the free tier); calls during a sync are spaced 4.5 seconds apart to stay inside it. A model that is retired or has no free allowance is skipped automatically. `GEMINI_MODEL` overrides the choice.
+2. Or set `OPENAI_API_KEY` (needs credit; default model `gpt-6.1-terra`, `OPENAI_MODEL` overrides). If both keys are set, Gemini wins.
+3. Restart `npm run dev`, or redeploy on Vercel. My Save Settings has a "Test connection" button that says exactly what is wrong if the key fails.
 
-The key is only read in `src/app/api/articles/generate/route.ts` on the server and never reaches the browser.
+When an AI call fails (bad key, no credit, daily limit, timeout), the built-in writer writes the story instead and the app shows the reason once, so stories never go missing. Keys are only read on the server and never reach the browser.
 
 ### Accounts and database (Supabase)
 
@@ -30,7 +30,7 @@ The key is only read in `src/app/api/articles/generate/route.ts` on the server a
 3. Under Project Settings, API, copy the project URL and the `anon` public key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 4. Restart. You'll see a sign-in screen; create an account and your first save.
 
-When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your OpenAI credit.
+When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your AI quota.
 
 ## Importing a Football Manager save
 
@@ -65,7 +65,7 @@ src/
     memory.ts             the save's memory: relevant past events + storylines
     stats-desk.ts         comparisons with earlier matches: runs, season bests, head-to-head, player tallies
     ai/prompt.ts          what the AI is told (facts locked, history included)
-    ai/openai.ts          OpenAI call with JSON output + validation
+    ai/openai.ts          AI call (Gemini or OpenAI) with JSON output, validation, model fallback and error reasons
     ai/demo-writer.ts     offline writer used in demo mode (built like a real match report)
     ai/media.ts           prompts for the fan feed
     ai/demo-media.ts      offline fan writer
