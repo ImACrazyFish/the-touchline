@@ -81,6 +81,10 @@ export interface MatchDetails {
   playerOfTheMatch?: string;
   ratings?: PlayerMatchLine[];
   stats?: { home?: TeamMatchStats; away?: TeamMatchStats };
+  /** A knockout round ("final", "semi-final"), when known. */
+  round?: string;
+  /** A level knockout tie settled by a shootout, from the save's point of view. */
+  penalties?: "won" | "lost" | "unknown";
 }
 
 export interface PlayerMatchLine {
