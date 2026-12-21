@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { canRememberFiles, readRememberedFile } from "@/lib/fm-import/file-handle";
 import { knownNames } from "@/lib/fm-import/names";
 import { readFmSave } from "@/lib/fm-import/read-save";
-import { saveInputFrom } from "@/lib/fm-import/map";
-import type { Save, SaveInput } from "@/lib/types";
+import { syncInput } from "@/lib/fm-import/inputs";
+import type { Save } from "@/lib/types";
 
 /** One click: read the save's .fm file again, add what's new and let the newsroom write it up. */
 export function SyncWithFm() {
@@ -28,9 +28,7 @@ export function SyncWithFm() {
       const summary = await readFmSave(file, setProgress, { uid: s.importedFrom?.clubUid, name: s.clubName });
       if (!summary.club) throw new Error(`${s.clubName} isn't in this save any more.`);
       if (summary.club.name !== s.clubName) throw new Error(`The save file is now ${summary.club.name}, not ${s.clubName}. Import it as a new save instead.`);
-      const fresh = saveInputFrom(summary, stripMeta(s));
-      const input: SaveInput = { ...stripMeta(s), season: fresh.season, currentDate: fresh.currentDate, leaguePosition: fresh.leaguePosition, leagueSize: fresh.leagueSize, wageBudget: fresh.wageBudget, transferBudget: fresh.transferBudget, style: fresh.style };
-      const res = await importFmSave(summary, input, knownNames(summary).competitions, { intoSaveId: s.id, onProgress: setProgress });
+      const res = await importFmSave(summary, syncInput(s, summary), knownNames(summary).competitions, { intoSaveId: s.id, onProgress: setProgress });
       toast("success", res.added
         ? `${res.added} new ${res.added === 1 ? "event" : "events"} from FM.${res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.` : ""}${res.review ? ` Your ${res.review} Year in Review is ready.` : ""}`
         : "Already up to date with your save.");
@@ -48,10 +46,4 @@ export function SyncWithFm() {
       <span className="max-w-64 truncate">{progress ?? "Sync with FM"}</span>
     </Button>
   );
-}
-
-function stripMeta(s: Save): SaveInput {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { id, createdAt, updatedAt, isDemo, ...rest } = s;
-  return rest;
 }

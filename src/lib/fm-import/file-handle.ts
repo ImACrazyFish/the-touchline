@@ -64,6 +64,12 @@ export async function hasRememberedFile(saveId: string): Promise<boolean> {
   try { return !!(await tx<unknown>("readonly", (s) => s.get(saveId))); } catch { return false; }
 }
 
+/** Another manager's save from the same file syncs from it too. */
+export async function shareRememberedFile(fromSaveId: string, toSaveId: string) {
+  if (!canRememberFiles()) return;
+  try { await rememberFile(toSaveId, await tx<unknown>("readonly", (s) => s.get(fromSaveId))); } catch { /* not fatal */ }
+}
+
 /** Read the remembered file again. Must run from a click: the browser may ask for permission. */
 export async function readRememberedFile(saveId: string): Promise<File | null> {
   if (!canRememberFiles()) return null;

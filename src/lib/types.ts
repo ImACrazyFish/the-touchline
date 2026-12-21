@@ -35,10 +35,21 @@ export interface Save {
   rivalDetails?: { name: string; level: number; intensity: number }[];
   leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
   competitions?: SaveCompetition[]; // every competition of the current season, from the .fm import
-  importedFrom?: { game: string; build: string; importedAt: string; clubUid?: number; managerName?: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
+  importedFrom?: { game: string; build: string; importedAt: string; clubUid?: number; managerName?: string; tactic?: { name: string; style: string; mentality: string | null }; humans?: { clubUid: number; clubName: string; managerName?: string | null }[]; squad?: SquadPlayer[] }; // last .fm import: humans = every manager in a multiplayer file
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+}
+
+/** A player in the squad at the last .fm import, with the game's own totals for the season. */
+export interface SquadPlayer {
+  name: string;
+  age?: number;
+  position?: string;
+  value?: number;
+  joined?: string;
+  loanFrom?: string;
+  season?: { apps: number; goals: number; assists: number; rating: number | null; potm: number };
 }
 
 export type SaveInput = Omit<Save, "id" | "createdAt" | "updatedAt">;
