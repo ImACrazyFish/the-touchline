@@ -130,8 +130,13 @@ export interface FmSaveSummary {
     /** Rivals from FM's Club Info, strongest first. */
     rivals?: { name: string; level: number; intensity: number }[];
     localRivals?: string[];
+    isHuman?: boolean;
     finances?: { month: string; balance: number; wageBudget: number; wagePayroll: number; transferBudget: number } | null;
   } | null;
+  /** Every human manager and their club, the first human first. */
+  humans?: FmClubChoice[];
+  /** The club this summary is about. */
+  clubUid?: number | null;
   fixtures: FmFixture[];
   table: { competitionId: number | null; competitionName: string | null; rows: FmTableRow[] } | null;
   squad: FmPlayer[];
@@ -142,4 +147,11 @@ export interface FmSaveSummary {
   competitions?: FmCompetition[];
   names: { nationDbId: number | null; competitionDbIds: Record<string, number> };
   warnings: string[];
+}
+
+export interface FmClubChoice {
+  clubUid: number;
+  clubName: string;
+  shortName: string;
+  managerName?: string | null;
 }

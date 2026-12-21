@@ -35,7 +35,7 @@ export interface Save {
   rivalDetails?: { name: string; level: number; intensity: number }[];
   leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
   competitions?: SaveCompetition[]; // every competition of the current season, from the .fm import
-  importedFrom?: { game: string; build: string; importedAt: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
+  importedFrom?: { game: string; build: string; importedAt: string; clubUid?: number; managerName?: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;

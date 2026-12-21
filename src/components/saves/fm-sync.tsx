@@ -25,8 +25,8 @@ export function SyncWithFm() {
     try {
       const file = await readRememberedFile(s.id);
       if (!file) return router.push("/saves/import");
-      const summary = await readFmSave(file, setProgress);
-      if (!summary.club) throw new Error("This save has no club under your management right now.");
+      const summary = await readFmSave(file, setProgress, { uid: s.importedFrom?.clubUid, name: s.clubName });
+      if (!summary.club) throw new Error(`${s.clubName} isn't in this save any more.`);
       if (summary.club.name !== s.clubName) throw new Error(`The save file is now ${summary.club.name}, not ${s.clubName}. Import it as a new save instead.`);
       const fresh = saveInputFrom(summary, stripMeta(s));
       const input: SaveInput = { ...stripMeta(s), season: fresh.season, currentDate: fresh.currentDate, leaguePosition: fresh.leaguePosition, leagueSize: fresh.leagueSize, wageBudget: fresh.wageBudget, transferBudget: fresh.transferBudget, style: fresh.style };

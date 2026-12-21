@@ -1,5 +1,5 @@
 "use client";
-import { FileUp, HardDrive, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { FileUp, HardDrive, Loader2, RefreshCw, Search, ShieldCheck, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
@@ -12,8 +12,8 @@ import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
 import { canRememberFiles, pickSaveFile, rememberFile } from "@/lib/fm-import/file-handle";
 import { competitionsIn, saveInputFrom, type CompetitionNames } from "@/lib/fm-import/map";
 import { knownNames, rememberNames } from "@/lib/fm-import/names";
-import { readFmSave } from "@/lib/fm-import/read-save";
-import type { FmSaveSummary } from "@/lib/fm-import/types";
+import { readFmSave, searchFmClubs } from "@/lib/fm-import/read-save";
+import type { FmClubChoice, FmSaveSummary } from "@/lib/fm-import/types";
 import type { SaveInput } from "@/lib/types";
 
 const ROUND: Record<string, string> = { third_round: "3rd round", fourth_round: "4th round", quarter_final: "QF", semi_final: "SF", final: "Final" };
@@ -33,6 +33,7 @@ export default function ImportSavePage() {
   const [progress, setProgress] = useState<string | null>(null);
   const [autoWrite, setAutoWrite] = useState(true);
   const handle = useRef<unknown>(null);
+  const file = useRef<File | null>(null);
 
   async function choose() {
     if (!canRememberFiles()) return input.current?.click();
@@ -46,12 +47,13 @@ export default function ImportSavePage() {
     }
   }
 
-  async function read(file: File | undefined) {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".fm")) { setError("Pick a Football Manager save: a file ending in .fm."); return; }
-    setError(null); setSummary(null); setStage("Starting the save reader");
+  async function read(picked: File | undefined, club?: FmClubChoice) {
+    if (!picked) return;
+    if (!picked.name.toLowerCase().endsWith(".fm")) { setError("Pick a Football Manager save: a file ending in .fm."); return; }
+    file.current = picked;
+    setError(null); setSummary(null); setStage(club ? `Reading ${club.clubName}` : "Starting the save reader");
     try {
-      const s = await readFmSave(file, setStage);
+      const s = await readFmSave(picked, setStage, club ? { uid: club.clubUid } : undefined);
       if (!s.club) throw new Error("This save has no club under your management right now, so there is nothing to import. Load a save where you have a job.");
       setSummary(s);
       setNames(knownNames(s).competitions);
@@ -154,6 +156,10 @@ export default function ImportSavePage() {
             )}
           </Panel>
 
+          {file.current && (
+            <WhoseCareer summary={summary} file={file.current} busy={!!stage || busy} onPick={(c) => read(file.current!, c)} />
+          )}
+
           {comps.some((c) => !c.isLeague) && (
             <Panel>
               <PanelHeader kicker="Competitions" title="Name your competitions" />
@@ -235,4 +241,56 @@ function stripMeta(s: SaveInput & { id?: string; createdAt?: string; updatedAt?:
 /** What changes between two reads of the same career. Everything else stays as the user set it. */
 function pickProgress(s: SaveInput): Partial<SaveInput> {
   return { season: s.season, currentDate: s.currentDate, leaguePosition: s.leaguePosition, leagueSize: s.leagueSize, wageBudget: s.wageBudget, transferBudget: s.transferBudget, style: s.style };
+}
+
+/** Pick whose career this import is: one of the save's human managers, or any club in it. */
+function WhoseCareer({ summary, file, busy, onPick }: { summary: FmSaveSummary; file: File; busy: boolean; onPick: (c: FmClubChoice) => void }) {
+  const humans = summary.humans ?? [];
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<FmClubChoice[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const current = summary.clubUid;
+  async function search() {
+    setSearching(true);
+    try { setFound(await searchFmClubs(file, query)); } catch { setFound([]); } finally { setSearching(false); }
+  }
+  const choice = (c: FmClubChoice, sub: string) => {
+    const active = c.clubUid === current;
+    return (
+      <button key={c.clubUid} type="button" disabled={busy || active} onClick={() => onPick(c)}
+        className={`flex items-center gap-3 border px-3 py-2.5 text-left transition-colors ${active ? "border-pitch-500 bg-pitch-800/40" : "border-line hover:border-line-strong disabled:opacity-60"}`}>
+        <Crest short={shortFor(c.clubName)} colors={colorsFor(c.clubName)} size={30} />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-chalk">{c.clubName}</span>
+          <span className="block truncate text-xs text-fog">{sub}</span>
+        </span>
+        {active && <span className="ml-auto"><Badge tone="green">Importing</Badge></span>}
+      </button>
+    );
+  };
+  return (
+    <Panel>
+      <PanelHeader kicker={humans.length > 1 ? `${humans.length} human managers` : "Career"} title="Whose career is this?" />
+      <div className="space-y-4 p-5">
+        {humans.length > 1 && (
+          <p className="text-sm text-fog">This is a multiplayer save. Every manager gets their own Touchline: import it once for each of them.</p>
+        )}
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {humans.map((h) => choice(h, h.managerName ?? "Human manager"))}
+        </div>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); search(); }}>
+          <Field label="Or follow another club in this save" className="min-w-64 flex-1">
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Club name" />
+          </Field>
+          <Button type="submit" variant="secondary" loading={searching} disabled={busy || query.trim().length < 2} icon={<Search className="size-4" />}>Find</Button>
+        </form>
+        {found && (found.length === 0
+          ? <p className="text-sm text-fog">No club in this save matches &quot;{query}&quot;.</p>
+          : <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{found.map((c) => choice(c, humans.find((h) => h.clubUid === c.clubUid)?.managerName ?? "AI-managed club"))}</div>)}
+        {summary.club && !summary.club.isHuman && (
+          <p className="flex items-center gap-1.5 text-xs text-draw"><UserRound className="size-3.5" /> {summary.club.name} isn&apos;t run by a human manager, so fill in the manager&apos;s name below.</p>
+        )}
+      </div>
+    </Panel>
+  );
 }
