@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { ArticleCard } from "@/components/newsroom/article-card";
 import { FormAnalysis } from "@/components/newsroom/form-analysis";
+import { ShootoutCheck } from "@/components/newsroom/shootout-check";
 import { StoryStudio } from "@/components/newsroom/story-studio";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/panel";
@@ -37,6 +38,8 @@ export default function NewsroomPage() {
         description="Sync with your FM save and the press writes up every new result, transfer and injury by itself. Every story draws on your save's history, so storylines carry on from week to week."
         actions={!open && <div className="flex flex-wrap gap-2"><SyncWithFm /><FormAnalysis /><Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button></div>}
       />
+
+      <ShootoutCheck />
 
       <StoryStudio open={open} onClose={() => setOpen(false)} />
 

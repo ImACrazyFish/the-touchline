@@ -78,15 +78,42 @@ export function leagueFinishEvent(save: Pick<Save, "clubName" | "league" | "seas
     };
 }
 
+/** The event key that records a final's shootout: a trophy, or a final lost on penalties. */
+export function shootoutKey(competition: string, date: string, won: boolean) {
+  return won ? `fm:cup:${competition}:${date}` : `fm:cup-final-lost:${competition}:${date}`;
+}
+
+/** Level cup finals whose shootout winner nobody has recorded yet (the save doesn't store it). */
+export function unsettledFinals(save: Pick<Save, "clubName" | "league">, events: SaveEvent[]): SaveEvent[] {
+  const keys = new Set(events.map((e) => e.externalKey).filter(Boolean));
+  return events.filter((e) => {
+    const m = e.match;
+    if (e.type !== "match_result" || !m || m.homeScore !== m.awayScore || m.competition === save.league) return false;
+    if (m.penalties === "won" || m.penalties === "lost") return false;
+    // Older imports carry the round only in the description ("Welsh Cup final.").
+    const isFinal = m.round === "final" || /(?<!semi-|quarter-)final\./.test(e.description ?? "");
+    if (!isFinal) return false;
+    // A two-legged final's level first leg isn't a shootout: the later leg decides.
+    const later = events.some((x) => x.id !== e.id && x.type === "match_result" && x.match?.competition === m.competition && x.date > e.date && x.date <= addDays(e.date, 30));
+    return !later && !keys.has(shootoutKey(m.competition, e.date, true)) && !keys.has(shootoutKey(m.competition, e.date, false));
+  });
+}
+
+function addDays(iso: string, n: number) {
+  return new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+}
+
 /** A cup final we won, as a trophy event. */
-export function cupWinEvent(save: Pick<Save, "clubName">, competition: string, opponent: string, us: number, them: number, date: string, scorers: string[]): SaveEventInput | null {
-  if (us <= them) return null;
+export function cupWinEvent(save: Pick<Save, "clubName">, competition: string, opponent: string, us: number, them: number, date: string, scorers: string[], onPenalties = false): SaveEventInput | null {
+  if (onPenalties ? us !== them : us <= them) return null;
   return {
     type: "trophy",
     title: `${save.clubName} win the ${competition}`,
-    description: `${save.clubName} beat ${opponent} ${us}-${them} in the ${competition} final.${scorers.length ? ` Scorers: ${scorers.join(", ")}.` : ""}`,
+    description: onPenalties
+      ? `${save.clubName} beat ${opponent} on penalties after a ${us}-${them} draw in the ${competition} final.${scorers.length ? ` Scorers: ${scorers.join(", ")}.` : ""}`
+      : `${save.clubName} beat ${opponent} ${us}-${them} in the ${competition} final.${scorers.length ? ` Scorers: ${scorers.join(", ")}.` : ""}`,
     date, players: scorers.map((s) => s.replace(/\s*\(\d+\)$/, "")), clubs: [opponent], importance: 3,
-    externalKey: `fm:cup:${competition}:${date}`,
+    externalKey: shootoutKey(competition, date, true),
   };
 }
 

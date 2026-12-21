@@ -3,7 +3,8 @@ import type { Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
-import { matchSpecial, type Special } from "@/lib/moments";
+import { writeDemoArticle } from "@/lib/ai/demo-writer";
+import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
@@ -43,6 +44,10 @@ interface TouchlineState {
   writeFormAnalysis(months: 1 | 3): Promise<Article>;
   /** The fan reactions under an article: written once, then kept with the story. `fresh` writes a new set. */
   articleFanFeed(article: Article, opts?: { fresh?: boolean }): Promise<FanFeed>;
+  /** Cup finals that went to penalties, whose shootout the save doesn't record. */
+  unsettledFinals: SaveEvent[];
+  /** The user tells us who won a final's shootout: a trophy (with its feature) or a final defeat. */
+  settleShootout(eventId: string, won: boolean): Promise<void>;
   /** Switch to another save. Resolves once its stories and events are loaded. */
   selectSave(id: string): Promise<void>;
   /** Another save's events and articles, without switching to it. */
@@ -215,7 +220,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     const rumours = newest(created.filter((e) => e.type === "transfer_rumour"), 3);
     const roundUp = newest(created.filter((e) => e.type === "milestone" && e.externalKey?.startsWith("fm:snapshot")), 1);
     // Headline moments get a feature on top: shock wins, big wins, titles, relegation, cup wins.
-    const specials = newest(created.filter((e) => e.type === "match_result"), 10)
+    // A final won already gets a cup-win feature: no second "big win" feature on the same match.
+    const trophyDays = new Set(created.filter((e) => e.type === "trophy").map((e) => e.date));
+    const specials = newest(created.filter((e) => e.type === "match_result" && !trophyDays.has(e.date)), 10)
       .map((event) => ({ event, special: matchSpecial(target, event, history) }))
       .filter((x): x is { event: SaveEvent; special: Special } => Boolean(x.special))
       .slice(0, 3);
@@ -240,11 +247,19 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     let written = 0;
     for (const [i, { event, angle, special }] of jobs.entries()) {
       onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${special ? "feature on " : ""}${event.title}`);
+      const req = { save: target, event, context: ctx(event), angle, variant: 0, special };
+      let out: { draft: ArticleDraft; source: Article["source"] };
       try {
-        const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", { save: target, event, context: ctx(event), angle, variant: 0, special });
-        await store.addArticle(target.id, { ...draft, eventId: event.id, publishedAt: event.date, source });
+        out = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", req);
+      } catch {
+        // The server didn't answer at all (offline, timed out): the desk writer runs here instead,
+        // so a sync never leaves a result without its story.
+        out = { draft: writeDemoArticle(req), source: "demo" };
+      }
+      try {
+        await store.addArticle(target.id, { ...out.draft, eventId: event.id, publishedAt: event.date, source: out.source });
         written++;
-      } catch { /* one failed story must not stop the rest */ }
+      } catch { /* one failed save must not stop the rest */ }
     }
     const latest = matches[0];
     if (latest?.match) {
@@ -312,6 +327,38 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     fixtures,
     table,
     fanFeeds,
+    unsettledFinals: save ? unsettledFinals(save, events) : [],
+    async settleShootout(eventId, won) {
+      if (!save) throw new Error("No active save.");
+      const ev = events.find((e) => e.id === eventId);
+      const m = ev?.match;
+      if (!ev || !m) throw new Error("That match is no longer in the save.");
+      const home = m.homeTeam === save.clubName;
+      const opp = home ? m.awayTeam : m.homeTeam;
+      const us = home ? m.homeScore : m.awayScore;
+      const them = home ? m.awayScore : m.homeScore;
+      if (!won) {
+        const lost = await store.addEvent(save.id, {
+          type: "knocked_out", title: `${save.clubName} lose the ${m.competition} final on penalties`,
+          description: `${opp} won the ${m.competition} final on penalties after a ${us}-${them} draw.`,
+          date: ev.date, players: [], clubs: [opp], importance: 3, externalKey: shootoutKey(m.competition, ev.date, false),
+        });
+        setEvents((x) => [lost, ...x]);
+        return;
+      }
+      const side = home ? "home" : "away";
+      const scorers = (m.ratings ?? []).filter((p) => p.side === side && p.goals > 0).map((p) => `${p.name}${p.goals > 1 ? ` (${p.goals})` : ""}`);
+      const input = cupWinEvent(save, m.competition, opp, us, them, ev.date, scorers, true)!;
+      const trophy = await store.addEvent(save.id, input);
+      setEvents((x) => [trophy, ...x]);
+      // The same feature a sync writes for a cup win.
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event: trophy, context: contextFor(trophy), angle: "analysis", variant: 0,
+        special: { kind: "cup_win", note: trophy.description ?? trophy.title } as Special,
+      });
+      const a = await store.addArticle(save.id, { ...draft, eventId: trophy.id, publishedAt: trophy.date, source });
+      setArticles((x) => [a, ...x]);
+    },
     async writeFormAnalysis(months) {
       if (!save) throw new Error("No active save.");
       const period = buildPeriodReport(save, events, months);

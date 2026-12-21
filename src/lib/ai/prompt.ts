@@ -100,6 +100,10 @@ export function eventBrief(event: SaveEvent): string[] {
   if (event.match) {
     const m = event.match;
     lines.push(`MATCH (facts, do not alter): ${m.homeTeam} ${m.homeScore}-${m.awayScore} ${m.awayTeam}, ${m.competition}.`);
+    if (m.round) lines.push(`Round: ${m.round}.`);
+    if (m.penalties === "won") lines.push(`SHOOTOUT: the tie finished level and our club WON ON PENALTIES. Make the shootout part of the story. The shootout score is not known: do not invent it or name penalty takers.`);
+    else if (m.penalties === "lost") lines.push(`SHOOTOUT: the tie finished level and our club LOST ON PENALTIES (${event.clubs[0] ?? "the opponents"} went through). The shootout score is not known: do not invent it or name penalty takers.`);
+    else if (m.penalties === "unknown") lines.push("SHOOTOUT: the tie finished level and went to penalties; the result of the shootout is not known. Write it as a level match that went to a shootout without saying who won.");
     if (m.scorers?.length) lines.push(`Scorers: ${m.scorers.join(", ")}`);
     else lines.push("Scorers: none listed. Do not name any goalscorer.");
     if (m.redCards?.length) lines.push(`Red cards: ${m.redCards.join(", ")}`);
