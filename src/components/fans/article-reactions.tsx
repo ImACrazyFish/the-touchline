@@ -1,4 +1,5 @@
 "use client";
+import { WriterBadge } from "@/components/ui/writer-badge";
 import { MessagesSquare, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
@@ -53,7 +54,7 @@ export function ArticleReactions({ article }: { article: Article }) {
       <div className="mb-4 flex items-end justify-between gap-3">
         <div>
           <p className="kicker">Fan reactions</p>
-          <h2 id="fan-reactions-heading" className="headline mt-1 text-2xl font-semibold text-chalk">What the terraces are saying</h2>
+          <h2 id="fan-reactions-heading" className="headline mt-1 flex items-center gap-2 text-2xl font-semibold text-chalk">What the terraces are saying {shown && <WriterBadge source={shown.source} />}</h2>
         </div>
         {shown && (
           <Button variant="ghost" icon={<RefreshCw className="size-4" />} loading={busy} onClick={refresh}>New reactions</Button>

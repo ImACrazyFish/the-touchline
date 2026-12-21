@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/panel";
 import { SyncWithFm } from "@/components/saves/fm-sync";
 
-const FILTERS = ["All", "Favourites", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
+const FILTERS = ["All", "Favourites", "AI-written", "Desk-written", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
 
 export default function NewsroomPage() {
   const { articles: all, updateArticle } = useTouchline();
@@ -22,7 +22,9 @@ export default function NewsroomPage() {
 
   const shown = useMemo(() => articles.filter((a) => {
     if (filter === "Favourites" && !a.favourite) return false;
-    if (filter !== "All" && filter !== "Favourites" && a.category !== filter) return false;
+    if (filter === "AI-written" && a.source !== "ai") return false;
+    if (filter === "Desk-written" && a.source !== "demo") return false;
+    if (!["All", "Favourites", "AI-written", "Desk-written"].includes(filter) && a.category !== filter) return false;
     if (q && !`${a.headline} ${a.subheadline} ${a.body} ${a.tags.join(" ")}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   }), [articles, filter, q]);
@@ -39,6 +41,11 @@ export default function NewsroomPage() {
       <StoryStudio open={open} onClose={() => setOpen(false)} />
 
       <section>
+        {articles.length > 0 && (
+          <p className="mb-3 text-xs text-mist">
+            {articles.filter((a) => a.source === "ai").length} of {articles.length} stories written by the AI. The rest came from the built-in desk writer, which steps in when the AI isn&apos;t available.
+          </p>
+        )}
         <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap gap-1">
             {FILTERS.map((f) => (

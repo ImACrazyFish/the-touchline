@@ -2,6 +2,7 @@
 import { Star } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/panel";
+import { WriterBadge } from "@/components/ui/writer-badge";
 import { Photo, photoForCategory } from "@/components/ui/photo";
 import { readingTime, shortDate } from "@/lib/format";
 import type { Article } from "@/lib/types";
@@ -17,7 +18,10 @@ export function ArticleCard({ a, onFavourite, showImage = true }: { a: Article; 
       )}
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-center justify-between gap-2">
-          <Badge tone={a.category === "Match Report" ? "green" : a.category === "Transfer News" ? "amber" : "neutral"}>{a.category}</Badge>
+          <span className="flex items-center gap-1.5">
+            <Badge tone={a.category === "Match Report" ? "green" : a.category === "Transfer News" ? "amber" : "neutral"}>{a.category}</Badge>
+            <WriterBadge source={a.source} />
+          </span>
           {onFavourite && (
             <button onClick={onFavourite} className={`relative z-10 transition-colors ${a.favourite ? "text-draw" : "text-mist hover:text-chalk"}`} aria-label={a.favourite ? "Remove from favourites" : "Mark as favourite"}>
               <Star className="size-4" fill={a.favourite ? "currentColor" : "none"} />
