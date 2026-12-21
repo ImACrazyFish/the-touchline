@@ -1,0 +1,83 @@
+"use client";
+import { FlaskConical, Menu, PlusCircle, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { useTouchline } from "@/components/providers/touchline";
+import { ButtonLink } from "@/components/ui/button";
+import { EmptyState, Skeleton } from "@/components/ui/panel";
+import { AuthScreen } from "./auth-screen";
+import { Logo } from "./logo";
+import { Sidebar } from "./sidebar";
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { ready, needsAuth, save, mode, status } = useTouchline();
+  const [drawer, setDrawer] = useState(false);
+  const path = usePathname();
+
+  if (needsAuth) return <AuthScreen />;
+
+  const saveOptional = path.startsWith("/saves/new") || path.startsWith("/settings");
+
+  return (
+    <div className="min-h-dvh lg:pl-64">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-panel lg:block">
+        <Sidebar />
+      </aside>
+
+      {/* Mobile header + drawer */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-ink/90 px-4 backdrop-blur lg:hidden">
+        <Logo />
+        <button onClick={() => setDrawer(true)} className="text-fog hover:text-chalk" aria-label="Open menu"><Menu className="size-5" /></button>
+      </header>
+      {drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
+          <aside className="fade-in absolute inset-y-0 left-0 w-72 border-r border-line bg-panel">
+            <button onClick={() => setDrawer(false)} className="absolute right-3 top-5 text-fog hover:text-chalk" aria-label="Close menu"><X className="size-5" /></button>
+            <Sidebar onNavigate={() => setDrawer(false)} />
+          </aside>
+        </div>
+      )}
+
+      {(mode === "demo" || !status.ai) && (
+        <div className="flex items-center gap-2 border-b border-pitch-700/60 bg-pitch-900/60 px-4 py-2 text-xs text-pitch-100 md:px-8">
+          <FlaskConical className="size-3.5 shrink-0 text-pitch-300" />
+          <span>
+            <strong className="font-semibold">Demo mode.</strong>{" "}
+            {mode === "demo" ? "Saves are stored in this browser and use fictional sample data. " : ""}
+            {!status.ai ? "Stories are written by the built-in demo writer until an OpenAI key is added." : "AI stories are live."}
+          </span>
+        </div>
+      )}
+
+      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-10">
+        {!ready ? (
+          <LoadingState />
+        ) : !save && !saveOptional ? (
+          <div className="border border-line bg-panel">
+            <EmptyState
+              icon={<PlusCircle className="size-5" />}
+              title="Start your first save"
+              body="Tell THE TOUCHLINE about your club and manager, and the newsroom will start covering your career."
+              action={<ButtonLink href="/saves/new">Create a save</ButtonLink>}
+            />
+          </div>
+        ) : (
+          children
+        )}
+      </main>
+    </div>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div className="space-y-6" aria-busy>
+      <Skeleton className="h-10 w-72" />
+      <Skeleton className="h-56 w-full" />
+      <div className="grid gap-6 md:grid-cols-3">
+        <Skeleton className="h-40" /><Skeleton className="h-40" /><Skeleton className="h-40" />
+      </div>
+    </div>
+  );
+}

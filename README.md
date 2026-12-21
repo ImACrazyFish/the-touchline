@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# THE TOUCHLINE
 
-## Getting Started
+AI football journalism for your Football Manager save. Log what happens in your career, and THE TOUCHLINE's newsroom turns it into match reports, transfer stories and features that remember everything that came before.
 
-First, run the development server:
+## Run it
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. With no keys set the app runs in **demo mode**: a fictional sample save (Kingsbridge Athletic) is loaded, data is stored in your browser, and stories come from a built-in template writer. A banner at the top says so.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Turn on the real thing
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Copy `.env.example` to `.env.local` and fill in what you have. Each part works on its own.
 
-## Learn More
+### AI stories (OpenAI)
 
-To learn more about Next.js, take a look at the following resources:
+1. Create an API key at platform.openai.com.
+2. Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`).
+3. Restart `npm run dev`. The demo banner changes and new drafts say "written by AI".
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The key is only read in `src/app/api/articles/generate/route.ts` on the server and never reaches the browser.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Accounts and database (Supabase)
 
-## Deploy on Vercel
+1. Create a project at supabase.com.
+2. In the SQL editor, run `supabase/migrations/0001_init.sql`. It creates every table and switches on Row Level Security so each user can only read and write their own rows.
+3. Under Project Settings, API, copy the project URL and the `anon` public key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+4. Restart. You'll see a sign-in screen; create an account and your first save.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your OpenAI credit.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## How it fits together
+
+```
+src/
+  app/                    one folder per sidebar section, plus /api routes
+  components/
+    providers/touchline   app state: active save, events, articles, actions
+    events/               EventComposer: one form for every kind of event
+    newsroom/             StoryStudio (log/pick event -> draft), DraftDesk, cards
+    dashboard/            dashboard widgets
+  lib/
+    types.ts              domain model (Save, SaveEvent, Article, ...)
+    memory.ts             the save's memory: relevant past events + storylines
+    ai/prompt.ts          what the AI is told (facts locked, history included)
+    ai/openai.ts          OpenAI call with JSON output + validation
+    ai/demo-writer.ts     offline writer used in demo mode
+    store/                DataStore interface: local (demo) and Supabase backends
+supabase/migrations/      database schema with RLS
+```
+
+**The event system is the backbone.** Every match, transfer, injury or bust-up is a `SaveEvent` in one history per save. The newsroom, match reports, transfer tracker, rivalries and the documentary timeline all read from it.
+
+**Memory.** Before a story is written, `lib/memory.ts` scores every earlier event for relevance (same players, same clubs, rivals, unresolved issues like an unhappy player, recency) and detects running storylines (win streaks, derby results, league position). That context is sent with the new event, so a January transfer story about a striker remembers he complained about playing time in October.
+
+**Facts are locked.** The prompt marks scores, scorers, fees and dates as fixed, and tells the model not to name scorers when none were given.
+
+## Status
+
+- Phase 1: dashboard, navigation, saves (create, switch, edit, delete), settings, schema, demo data. Done.
+- Phase 2 core: event system, newsroom (generate, another version, edit, save, delete, favourite, archive search), match reports, transfer storylines that develop step by step. Done.
+- Rivalries and documentary timeline read from the event history; documentary chapters come later.
+- Phase 3 (press conferences, fan reactions) and Phase 4 (season documentaries, deeper rivalry tracking): planned. Their pages say so and contain no dead buttons.
+
+Photos are free stock images from Unsplash; if they can't load, a pitch texture is shown instead. All clubs, players and publications in the demo are fictional.

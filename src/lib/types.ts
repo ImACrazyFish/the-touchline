@@ -1,0 +1,166 @@
+// Core domain model for THE TOUCHLINE.
+// Every feature reads from and writes to the same per-save event history.
+
+export type ID = string;
+
+export type FootballStyle =
+  | "Possession"
+  | "Gegenpress"
+  | "Counter-attacking"
+  | "Direct"
+  | "Wing play"
+  | "Defensive solidity";
+
+export type ClubReputation = "Local" | "Regional" | "National" | "Continental" | "World-class";
+
+export interface Save {
+  id: ID;
+  name: string;
+  clubName: string;
+  clubShort: string; // 3-letter code used on crests and tables
+  clubColors: [string, string]; // primary, secondary (hex)
+  country: string;
+  league: string;
+  managerName: string;
+  season: string; // e.g. "2027/28"
+  currentDate: string; // in-game date, ISO yyyy-mm-dd
+  reputation: ClubReputation;
+  style: FootballStyle;
+  rivals: string[];
+  transferBudget: number; // in euros
+  wageBudget: number; // per week, euros
+  leaguePosition: number;
+  leagueSize: number;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+}
+
+export type SaveInput = Omit<Save, "id" | "createdAt" | "updatedAt">;
+
+// ---- Events -----------------------------------------------------------------
+
+export type EventType =
+  | "match_result"
+  | "signing"
+  | "sale"
+  | "manager_sacked"
+  | "trophy"
+  | "knocked_out"
+  | "injury"
+  | "dressing_room"
+  | "contract_dispute"
+  | "promotion"
+  | "relegation"
+  | "transfer_rumour"
+  | "player_unhappy"
+  | "milestone"
+  | "appointment";
+
+export interface MatchDetails {
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: number;
+  awayScore: number;
+  competition: string;
+  scorers?: string[]; // "Player 23'" free text
+  redCards?: string[];
+  injuries?: string[];
+  keyEvents?: string;
+  tacticalContext?: string;
+  managerComments?: string;
+}
+
+export interface TransferDetails {
+  player: string;
+  age?: number;
+  position?: string;
+  fromClub: string;
+  toClub: string;
+  fee?: number; // euros
+  contract?: string;
+  status?: "Interest" | "Bid" | "Rejected" | "Negotiating" | "Medical" | "Completed" | "Wants out";
+}
+
+export interface SaveEvent {
+  id: ID;
+  saveId: ID;
+  type: EventType;
+  title: string; // short human summary, e.g. "Beat Calder Rovers 2-1"
+  description?: string;
+  date: string; // in-game date ISO
+  players: string[]; // player names involved, used by memory retrieval
+  clubs: string[]; // clubs involved
+  importance: 1 | 2 | 3; // 3 = major storyline
+  match?: MatchDetails;
+  transfer?: TransferDetails;
+  createdAt: string;
+}
+
+export type SaveEventInput = Omit<SaveEvent, "id" | "saveId" | "createdAt">;
+
+// ---- Articles ---------------------------------------------------------------
+
+export type ArticleCategory =
+  | "Breaking News"
+  | "Match Report"
+  | "Transfer News"
+  | "Analysis"
+  | "Feature"
+  | "Opinion"
+  | "Injury Update"
+  | "Club Statement";
+
+export interface Article {
+  id: ID;
+  saveId: ID;
+  eventId?: ID;
+  headline: string;
+  subheadline: string;
+  body: string; // paragraphs separated by blank lines
+  journalist: string;
+  publication: string;
+  publishedAt: string; // in-game date
+  category: ArticleCategory;
+  tags: string[];
+  favourite: boolean;
+  saved: boolean;
+  source: "ai" | "demo";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ArticleDraft = Pick<
+  Article,
+  "headline" | "subheadline" | "body" | "journalist" | "publication" | "category" | "tags"
+>;
+
+// ---- Fixtures (lightweight, mostly for the dashboard) -----------------------
+
+export interface Fixture {
+  id: ID;
+  saveId: ID;
+  date: string;
+  opponent: string;
+  venue: "H" | "A";
+  competition: string;
+}
+
+export interface LeagueRow {
+  club: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gf: number;
+  ga: number;
+  points: number;
+}
+
+export interface SaveSnapshot {
+  save: Save;
+  events: SaveEvent[];
+  articles: Article[];
+  fixtures: Fixture[];
+  table: LeagueRow[];
+}

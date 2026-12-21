@@ -1,0 +1,66 @@
+"use client";
+import { Newspaper, PenLine, Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTouchline } from "@/components/providers/touchline";
+import { ArticleCard } from "@/components/newsroom/article-card";
+import { StoryStudio } from "@/components/newsroom/story-studio";
+import { Button } from "@/components/ui/button";
+import { EmptyState, PageHeader } from "@/components/ui/panel";
+
+const FILTERS = ["All", "Favourites", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
+
+export default function NewsroomPage() {
+  const { articles, updateArticle } = useTouchline();
+  // Children only render client-side (after the save loads), so reading the URL here is safe.
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("new")));
+  const [filter, setFilter] = useState("All");
+  const [q, setQ] = useState("");
+
+  const shown = useMemo(() => articles.filter((a) => {
+    if (filter === "Favourites" && !a.favourite) return false;
+    if (filter !== "All" && filter !== "Favourites" && a.category !== filter) return false;
+    if (q && !`${a.headline} ${a.subheadline} ${a.body} ${a.tags.join(" ")}`.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  }), [articles, filter, q]);
+
+  return (
+    <div className="fade-in space-y-8">
+      <PageHeader
+        kicker="AI Newsroom"
+        title="The newsroom"
+        description="Tell the press what happened in your save. Every story draws on your save's history, so storylines carry on from week to week."
+        actions={!open && <Button icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button>}
+      />
+
+      <StoryStudio open={open} onClose={() => setOpen(false)} />
+
+      <section>
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap gap-1">
+            {FILTERS.map((f) => (
+              <button key={f} onClick={() => setFilter(f)} className={`border px-2.5 py-1 text-xs transition-colors ${filter === f ? "border-pitch-500 bg-pitch-800/50 text-chalk" : "border-line text-fog hover:border-line-strong hover:text-chalk"}`}>{f}</button>
+            ))}
+          </div>
+          <label className="relative block md:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-mist" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the archive" className="h-9 w-full border border-line bg-panel pl-8 pr-3 text-sm text-chalk placeholder:text-mist focus:border-pitch-400 focus:outline-none" />
+          </label>
+        </div>
+        {shown.length === 0 ? (
+          <div className="border border-line bg-panel">
+            <EmptyState
+              icon={<Newspaper className="size-5" />}
+              title={articles.length ? "Nothing matches that filter" : "The archive is empty"}
+              body={articles.length ? "Try another category or search term." : "File your first story to start the archive."}
+              action={!articles.length ? <Button onClick={() => setOpen(true)}>New story</Button> : undefined}
+            />
+          </div>
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((a) => <ArticleCard key={a.id} a={a} onFavourite={() => updateArticle(a.id, { favourite: !a.favourite })} />)}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

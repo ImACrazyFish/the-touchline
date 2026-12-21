@@ -1,0 +1,114 @@
+"use client";
+import { demoArticles, demoEvents, demoFixtures, demoSave } from "../demo-data";
+import { nowIso, uid } from "../ids";
+import type { Article, Fixture, Save, SaveEvent } from "../types";
+import type { DataStore } from "./types";
+
+// Demo mode backend: everything lives in this browser's localStorage.
+const KEY = "touchline:v1";
+
+interface DB {
+  saves: Save[];
+  events: SaveEvent[];
+  articles: Article[];
+  fixtures: Fixture[];
+}
+
+function seed(): DB {
+  return { saves: [demoSave], events: demoEvents, articles: demoArticles, fixtures: demoFixtures };
+}
+
+function read(): DB {
+  if (typeof window === "undefined") return seed();
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw) as DB;
+  } catch {
+    /* corrupted storage falls back to seed */
+  }
+  const db = seed();
+  write(db);
+  return db;
+}
+
+function write(db: DB) {
+  window.localStorage.setItem(KEY, JSON.stringify(db));
+}
+
+function mutate<T>(fn: (db: DB) => T): T {
+  const db = read();
+  const out = fn(db);
+  write(db);
+  return out;
+}
+
+export function resetDemoData() {
+  write(seed());
+}
+
+export const localStore: DataStore = {
+  mode: "demo",
+  async listSaves() {
+    return read().saves;
+  },
+  async createSave(input) {
+    const save: Save = { ...input, id: uid("save-"), createdAt: nowIso(), updatedAt: nowIso() };
+    mutate((db) => db.saves.push(save));
+    return save;
+  },
+  async updateSave(id, patch) {
+    return mutate((db) => {
+      const i = db.saves.findIndex((s) => s.id === id);
+      if (i < 0) throw new Error("Save not found");
+      db.saves[i] = { ...db.saves[i], ...patch, updatedAt: nowIso() };
+      return db.saves[i];
+    });
+  },
+  async deleteSave(id) {
+    mutate((db) => {
+      db.saves = db.saves.filter((s) => s.id !== id);
+      db.events = db.events.filter((e) => e.saveId !== id);
+      db.articles = db.articles.filter((a) => a.saveId !== id);
+      db.fixtures = db.fixtures.filter((f) => f.saveId !== id);
+    });
+  },
+  async listEvents(saveId) {
+    return read().events.filter((e) => e.saveId === saveId);
+  },
+  async addEvent(saveId, input) {
+    const ev: SaveEvent = { ...input, id: uid("ev-"), saveId, createdAt: nowIso() };
+    mutate((db) => db.events.push(ev));
+    return ev;
+  },
+  async deleteEvent(id) {
+    mutate((db) => {
+      db.events = db.events.filter((e) => e.id !== id);
+    });
+  },
+  async listArticles(saveId) {
+    return read().articles.filter((a) => a.saveId === saveId);
+  },
+  async addArticle(saveId, input) {
+    const a: Article = {
+      ...input, id: uid("art-"), saveId, favourite: false, saved: true, createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    mutate((db) => db.articles.push(a));
+    return a;
+  },
+  async updateArticle(id, patch) {
+    return mutate((db) => {
+      const i = db.articles.findIndex((a) => a.id === id);
+      if (i < 0) throw new Error("Article not found");
+      db.articles[i] = { ...db.articles[i], ...patch, updatedAt: nowIso() };
+      return db.articles[i];
+    });
+  },
+  async deleteArticle(id) {
+    mutate((db) => {
+      db.articles = db.articles.filter((a) => a.id !== id);
+    });
+  },
+  async listFixtures(saveId) {
+    return read().fixtures.filter((f) => f.saveId === saveId);
+  },
+};
