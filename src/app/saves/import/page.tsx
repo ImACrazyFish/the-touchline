@@ -6,12 +6,13 @@ import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { EMPTY_SAVE, SaveForm } from "@/components/saves/save-form";
 import { Button } from "@/components/ui/button";
-import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { Crest } from "@/components/ui/crest";
 import { ClubCrest } from "@/components/ui/club-crest";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
 import { canRememberFiles, pickSaveFile, rememberFile } from "@/lib/fm-import/file-handle";
-import { competitionsIn, saveInputFrom, type CompetitionNames } from "@/lib/fm-import/map";
+import { newSaveInput } from "@/lib/fm-import/inputs";
+import { competitionsIn, type CompetitionNames } from "@/lib/fm-import/map";
 import { knownNames, rememberNames } from "@/lib/fm-import/names";
 import { readFmSave, searchFmClubs } from "@/lib/fm-import/read-save";
 import type { FmClubChoice, FmSaveSummary } from "@/lib/fm-import/types";
@@ -70,9 +71,7 @@ export default function ImportSavePage() {
   const comps = useMemo(() => (summary ? competitionsIn(summary) : []), [summary]);
   const initial = useMemo<SaveInput | null>(() => {
     if (!summary) return null;
-    const s = saveInputFrom(summary, EMPTY_SAVE);
-    const known = knownNames(summary);
-    return { ...s, country: known.country ?? "", league: known.league ?? "", clubShort: shortFor(s.clubName), clubColors: colorsFor(s.clubName) };
+    return newSaveInput(summary, EMPTY_SAVE);
   }, [summary]);
   const targetSave = saves.find((s) => s.id === target);
 

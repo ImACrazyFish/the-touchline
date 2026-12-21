@@ -1,5 +1,5 @@
 import "server-only";
-import OpenAI from "openai";
+import OpenAI, { APIConnectionTimeoutError } from "openai";
 import { z } from "zod";
 import type { ArticleDraft } from "../types";
 import { SYSTEM_PROMPT, buildUserPrompt, type GenerateArticleRequest } from "./prompt";
@@ -112,16 +112,24 @@ export function aiProblem(err: unknown): AiProblem {
 type Params = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 
 /** One request, dropping an optional parameter the model refuses (and trying once more). */
-async function create(c: OpenAI, params: Params) {
+/** Routes may run for 60 seconds: every AI call has to finish inside this budget, or the fallback never runs. */
+const BUDGET_MS = 52_000;
+
+async function create(c: OpenAI, params: Params, deadline: number) {
+  const opts = () => {
+    const left = deadline - Date.now();
+    if (left < 3_000) throw new APIConnectionTimeoutError();
+    return { timeout: left, maxRetries: 0 };
+  };
   try {
-    return await c.chat.completions.create(params);
+    return await c.chat.completions.create(params, opts());
   } catch (err) {
     if (!(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
     const p = { ...params };
     if (/reasoning_effort|thinking/i.test(err.message) && "reasoning_effort" in p) delete p.reasoning_effort;
     else if (/response_format|json_object|response_mime/i.test(err.message) && "response_format" in p) delete p.response_format;
     else throw err;
-    return c.chat.completions.create(p);
+    return c.chat.completions.create(p, opts());
   }
 }
 
@@ -137,6 +145,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Ask the model for a JSON object and validate it against a schema. */
 export async function completeJSON<T>(system: string, user: string, schema: z.ZodType<T>): Promise<T> {
   const c = client();
+  const deadline = Date.now() + BUDGET_MS;
   const ask = (model: string) => create(c, {
     model,
     response_format: { type: "json_object" },
@@ -145,7 +154,7 @@ export async function completeJSON<T>(system: string, user: string, schema: z.Zo
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-  });
+  }, deadline);
   let lastErr: unknown = null;
   for (const model of modelsToTry()) {
     try {
@@ -155,7 +164,7 @@ export async function completeJSON<T>(system: string, user: string, schema: z.Zo
       } catch (err) {
         // A per-minute limit: wait as long as the provider asks (within the time limit), once.
         const wait = retryAfter(err);
-        if (wait === null || wait > 20 || noAllowance(err) || perDay(err)) throw err;
+        if (wait === null || wait > 20 || noAllowance(err) || perDay(err) || Date.now() + wait * 1000 > deadline - 10_000) throw err;
         await sleep(wait * 1000 + 250);
         completion = await ask(model);
       }

@@ -19,6 +19,7 @@ const Body = z.object({
   variant: z.number().int().min(0).max(20).optional(),
   special: z.object({ kind: z.enum(["big_win", "upset", "title", "relegation", "cup_win"]), note: z.string().max(600) }).optional(),
   period: z.object({ months: z.union([z.literal(1), z.literal(3)]), label: z.string(), lines: z.array(z.string().max(1000)).max(30) }).passthrough().optional(),
+  player: z.object({ name: z.string().max(120), facts: z.array(z.string().max(1000)).max(40), story: z.array(z.string().max(1500)).max(12) }).optional(),
 });
 
 export async function POST(req: Request) {

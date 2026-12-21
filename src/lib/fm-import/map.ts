@@ -1,4 +1,4 @@
-import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput } from "../types";
+import type { ClubReputation, FootballStyle, Fixture, LeagueRow, MatchDetails, SaveCompetition, SaveEventInput, SaveInput, SquadPlayer } from "../types";
 import type { FmFixture, FmSaveSummary } from "./types";
 import { cupWinEvent, leagueFinishEvent } from "../moments";
 
@@ -27,6 +27,7 @@ export interface ImportPlan {
 }
 
 const compKey = (id: number | null) => (id === null ? "none" : String(id));
+const isLeagueFixture = (f: FmFixture, league: string | null) => compKey(f.competitionId) === league;
 
 /** The league is the competition of the table, or before the first league match, the one with the most fixtures. */
 export function leagueKey(s: FmSaveSummary): string | null {
@@ -168,9 +169,65 @@ export function budgetsFrom(s: FmSaveSummary, base: Pick<SaveInput, "wageBudget"
   };
 }
 
+/** The squad with this season's totals, kept on the save for the player profiles. */
+export function squadFrom(s: FmSaveSummary): SquadPlayer[] {
+  const stats = new Map(s.stats.map((p) => [p.name, p]));
+  return s.squad.map((p) => {
+    const t = stats.get(p.name);
+    return {
+      name: p.name, age: p.age ?? undefined, position: p.positions.join("/") || undefined, value: p.value ?? undefined,
+      joined: p.joined ?? undefined, loanFrom: p.loanFrom ?? undefined,
+      season: t ? { apps: t.apps, goals: t.goals, assists: t.assists, rating: t.rating, potm: t.potm } : undefined,
+    };
+  });
+}
+
 const ROUND_LABEL: Record<string, string> = {
   third_round: "third round", fourth_round: "fourth round", quarter_final: "quarter-final", semi_final: "semi-final", final: "final",
 };
+
+const KNOCKOUT = new Set(Object.keys(ROUND_LABEL));
+
+/** How a knockout tie ended for us, from the fixtures around it. Exported for tests. */
+export interface TieResult {
+  /** Our goals and theirs over the whole tie (both legs of a two-legged tie). */
+  aggUs: number;
+  aggThem: number;
+  /** This match settles the tie (a single match, or the second leg). */
+  decisive: boolean;
+  /** Level after the deciding match: penalties. "won"/"lost" when the later rounds tell us, else "unknown". */
+  penalties?: "won" | "lost" | "unknown";
+}
+
+/**
+ * Settle a knockout match. The save stores no shootout result, so a level tie is read from what
+ * came after: we play on in the same competition (we won), or the competition carries on without
+ * us (we lost). A final has nothing after it, so its shootout stays "unknown" for the user to settle.
+ */
+export function knockoutTie(f: FmFixture, s: FmSaveSummary): TieResult | null {
+  if (!f.round || !KNOCKOUT.has(f.round) || !f.date || f.homeGoals === null || f.awayGoals === null) return null;
+  const opp = f.atHome ? f.away : f.home;
+  const legs = s.fixtures.filter((x) => x.played && x.date && x.competitionId === f.competitionId && x.round === f.round && (x.atHome ? x.away : x.home) === opp && x.homeGoals !== null && x.awayGoals !== null)
+    .sort((a, b) => a.date!.localeCompare(b.date!));
+  // Two meetings in one round: a two-legged tie, whose legs add up (a replay picks the same winner).
+  const mine = legs.length > 1 ? legs : [f];
+  const decisive = mine[mine.length - 1] === f;
+  const goals = (x: FmFixture) => ({ us: x.atHome ? x.homeGoals! : x.awayGoals!, them: x.atHome ? x.awayGoals! : x.homeGoals! });
+  const counted = mine.filter((x) => x.date! <= f.date!);
+  const aggUs = counted.reduce((n, x) => n + goals(x).us, 0);
+  const aggThem = counted.reduce((n, x) => n + goals(x).them, 0);
+  const out: TieResult = { aggUs, aggThem, decisive };
+  if (decisive && aggUs === aggThem) {
+    // Only the rest of this season counts: next season's run in the same cup says nothing.
+    const end = new Date(Date.parse(f.date) + 200 * 86400000).toISOString().slice(0, 10);
+    const later = (d: string | null) => Boolean(d && d > f.date! && d <= end);
+    const weGoOn = s.fixtures.some((x) => x.competitionId === f.competitionId && later(x.date) && x.round !== f.round);
+    const comp = (s.competitions ?? []).find((c) => c.competitionId === f.competitionId);
+    const goesOnWithoutUs = Boolean(comp?.matches.some((m) => later(m.date) && !m.us && m.round !== f.round));
+    out.penalties = weGoOn ? "won" : goesOnWithoutUs && f.round !== "final" ? "lost" : "unknown";
+  }
+  return out;
+}
 
 function competitionName(f: FmFixture, names: CompetitionNames, league: string | null, leagueName: string) {
   // League matches always carry the save's league name: the table and form guide match on it.
@@ -192,7 +249,9 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
     const opp = f.atHome ? away : home;
     const us = f.atHome ? f.homeGoals : f.awayGoals;
     const them = f.atHome ? f.awayGoals : f.homeGoals;
-    const verb = us > them ? "Beat" : us < them ? "Lost to" : "Drew with";
+    const tie = isLeagueFixture(f, league) ? null : knockoutTie(f, s);
+    const pens = tie?.penalties;
+    const verb = pens === "won" ? "Beat" : pens === "lost" ? "Lost to" : us > them ? "Beat" : us < them ? "Lost to" : "Drew with";
     const competition = competitionName(f, names, league, save.league);
     const round = f.round ? ROUND_LABEL[f.round] : undefined;
     const isLeague = compKey(f.competitionId) === league;
@@ -203,21 +262,26 @@ export function buildImportPlan(s: FmSaveSummary, save: SaveInput, names: Compet
     const details = matchDetails(f, rename);
     const ourSide = f.atHome ? "home" : "away";
     const ourStandouts = (details.ratings ?? []).filter((p) => p.side === ourSide && (p.goals || p.assists || p.name === details.playerOfTheMatch));
+    const aggregate = tie && tie.decisive && (tie.aggUs !== us || tie.aggThem !== them) ? `${tie.aggUs}-${tie.aggThem} on aggregate` : null;
+    const pensText = pens === "won" ? `${save.clubName} won on penalties.` : pens === "lost" ? `${opp} won on penalties.` : pens === "unknown" ? "Decided on penalties." : null;
     events.push({
       type: "match_result",
-      title: `${verb} ${opp} ${us}-${them}${f.atHome ? "" : " (away)"}`,
-      description: [round && !isLeague ? `${competition} ${round}.` : null, f.stadium ? `Played at ${f.stadium}.` : null].filter(Boolean).join(" ") || undefined,
+      title: pens === "won" || pens === "lost"
+        ? `${verb} ${opp} on penalties after ${aggregate ?? `${us}-${them}`}${f.atHome ? "" : " (away)"}`
+        : `${verb} ${opp} ${us}-${them}${pens ? ", went to penalties" : ""}${f.atHome ? "" : " (away)"}`,
+      description: [round && !isLeague ? `${competition} ${round}.` : null, aggregate ? `${aggregate[0].toUpperCase()}${aggregate.slice(1)}.` : null, pensText, f.stadium ? `Played at ${f.stadium}.` : null].filter(Boolean).join(" ") || undefined,
       date: f.date,
       players: Array.from(new Set(ourStandouts.map((p) => p.name))),
       clubs: [opp],
       importance,
       externalKey: `fm:match:${f.date}:${f.home}:${f.away}`,
-      match: { homeTeam: home, awayTeam: away, homeScore: f.homeGoals, awayScore: f.awayGoals, competition, ...details },
+      match: { homeTeam: home, awayTeam: away, homeScore: f.homeGoals, awayScore: f.awayGoals, competition, ...details, ...(pens ? { penalties: pens } : {}), ...(round && !isLeague ? { round } : {}) },
     });
     // A cup final won is a trophy, with a story of its own.
-    if (f.round === "final" && !isLeague) {
+    // Two-legged finals count on aggregate; a level final won on penalties counts too.
+    if (f.round === "final" && !isLeague && (!tie || tie.decisive)) {
       const ourScorers = (details.ratings ?? []).filter((p) => p.side === ourSide && p.goals > 0).map((p) => `${p.name}${p.goals > 1 ? ` (${p.goals})` : ""}`);
-      const won = cupWinEvent(save, competition, opp, us, them, f.date, ourScorers);
+      const won = cupWinEvent(save, competition, opp, tie?.aggUs ?? us, tie?.aggThem ?? them, f.date, ourScorers, pens === "won");
       if (won) events.push(won);
     }
   }

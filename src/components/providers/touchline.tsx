@@ -3,17 +3,19 @@ import type { Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
-import { matchSpecial, type Special } from "@/lib/moments";
+import { writeDemoArticle } from "@/lib/ai/demo-writer";
+import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
-import { buildImportPlan, leagueKey, type CompetitionNames } from "@/lib/fm-import/map";
+import { buildImportPlan, leagueKey, squadFrom, type CompetitionNames } from "@/lib/fm-import/map";
 import { rememberIds } from "@/lib/fm-graphics/ids";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
+import { buildPlayerProfile, playerFacts } from "@/lib/players";
 import { rivalryFacts, rivalryReport } from "@/lib/rivalry";
 import { buildYearReview, reviewEventFor, reviewEventInput, seasonLabel, seasonsDueForReview } from "@/lib/review/year-review";
 import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
@@ -43,12 +45,22 @@ interface TouchlineState {
   writeFormAnalysis(months: 1 | 3): Promise<Article>;
   /** The fan reactions under an article: written once, then kept with the story. `fresh` writes a new set. */
   articleFanFeed(article: Article, opts?: { fresh?: boolean }): Promise<FanFeed>;
-  selectSave(id: string): void;
+  /** Cup finals that went to penalties, whose shootout the save doesn't record. */
+  unsettledFinals: SaveEvent[];
+  /** The user tells us who won a final's shootout: a trophy (with its feature) or a final defeat. */
+  settleShootout(eventId: string, won: boolean): Promise<void>;
+  /** Switch to another save. Resolves once its stories and events are loaded. */
+  selectSave(id: string): Promise<void>;
+  /** Another save's events and articles, without switching to it. */
+  peekSave(id: string): Promise<{ events: SaveEvent[]; articles: Article[] }>;
+  /** Write a feature on one player from his profile, filed in the newsroom. */
+  writePlayerFeature(name: string): Promise<Article>;
   createSave(input: SaveInput): Promise<Save>;
   /** Create a save from a .fm file, or bring an existing save up to date with a newer copy of it. */
   importFmSave(
     summary: FmSaveSummary, input: SaveInput, names: CompetitionNames,
-    opts?: { intoSaveId?: string; autoWrite?: boolean; onProgress?: (text: string) => void },
+    /** `background` leaves the active save as it is, for importing other managers of the same file. */
+    opts?: { intoSaveId?: string; autoWrite?: boolean; background?: boolean; onProgress?: (text: string) => void },
   ): Promise<{ save: Save; added: number; fixtures: number; stories: number; review?: string }>;
   /** Write (or rewrite) the Year in Review for the season that starts in `year`. */
   writeYearReview(year: number, onProgress?: (text: string) => void): Promise<SaveEvent>;
@@ -151,8 +163,13 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const selectSave = useCallback((id: string) => {
     window.localStorage.setItem(ACTIVE_KEY, id);
     setActiveId(id);
-    loadSaveData(id).catch((err) => toast("error", (err as Error).message));
+    return loadSaveData(id).catch((err) => toast("error", (err as Error).message));
   }, [loadSaveData, toast]);
+
+  const peekSave = useCallback(async (id: string) => {
+    const [e, a] = await Promise.all([store.listEvents(id), store.listArticles(id)]);
+    return { events: e, articles: a };
+  }, [store]);
 
   /** POST to one of our AI routes, with the user's token when accounts are on. */
   const lastAiCall = useRef(0);
@@ -204,7 +221,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     const rumours = newest(created.filter((e) => e.type === "transfer_rumour"), 3);
     const roundUp = newest(created.filter((e) => e.type === "milestone" && e.externalKey?.startsWith("fm:snapshot")), 1);
     // Headline moments get a feature on top: shock wins, big wins, titles, relegation, cup wins.
-    const specials = newest(created.filter((e) => e.type === "match_result"), 10)
+    // A final won already gets a cup-win feature: no second "big win" feature on the same match.
+    const trophyDays = new Set(created.filter((e) => e.type === "trophy").map((e) => e.date));
+    const specials = newest(created.filter((e) => e.type === "match_result" && !trophyDays.has(e.date)), 10)
       .map((event) => ({ event, special: matchSpecial(target, event, history) }))
       .filter((x): x is { event: SaveEvent; special: Special } => Boolean(x.special))
       .slice(0, 3);
@@ -229,11 +248,19 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     let written = 0;
     for (const [i, { event, angle, special }] of jobs.entries()) {
       onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${special ? "feature on " : ""}${event.title}`);
+      const req = { save: target, event, context: ctx(event), angle, variant: 0, special };
+      let out: { draft: ArticleDraft; source: Article["source"] };
       try {
-        const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", { save: target, event, context: ctx(event), angle, variant: 0, special });
-        await store.addArticle(target.id, { ...draft, eventId: event.id, publishedAt: event.date, source });
+        out = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", req);
+      } catch {
+        // The server didn't answer at all (offline, timed out): the desk writer runs here instead,
+        // so a sync never leaves a result without its story.
+        out = { draft: writeDemoArticle(req), source: "demo" };
+      }
+      try {
+        await store.addArticle(target.id, { ...out.draft, eventId: event.id, publishedAt: event.date, source: out.source });
         written++;
-      } catch { /* one failed story must not stop the rest */ }
+      } catch { /* one failed save must not stop the rest */ }
     }
     const latest = matches[0];
     if (latest?.match) {
@@ -301,6 +328,38 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     fixtures,
     table,
     fanFeeds,
+    unsettledFinals: save ? unsettledFinals(save, events) : [],
+    async settleShootout(eventId, won) {
+      if (!save) throw new Error("No active save.");
+      const ev = events.find((e) => e.id === eventId);
+      const m = ev?.match;
+      if (!ev || !m) throw new Error("That match is no longer in the save.");
+      const home = m.homeTeam === save.clubName;
+      const opp = home ? m.awayTeam : m.homeTeam;
+      const us = home ? m.homeScore : m.awayScore;
+      const them = home ? m.awayScore : m.homeScore;
+      if (!won) {
+        const lost = await store.addEvent(save.id, {
+          type: "knocked_out", title: `${save.clubName} lose the ${m.competition} final on penalties`,
+          description: `${opp} won the ${m.competition} final on penalties after a ${us}-${them} draw.`,
+          date: ev.date, players: [], clubs: [opp], importance: 3, externalKey: shootoutKey(m.competition, ev.date, false),
+        });
+        setEvents((x) => [lost, ...x]);
+        return;
+      }
+      const side = home ? "home" : "away";
+      const scorers = (m.ratings ?? []).filter((p) => p.side === side && p.goals > 0).map((p) => `${p.name}${p.goals > 1 ? ` (${p.goals})` : ""}`);
+      const input = cupWinEvent(save, m.competition, opp, us, them, ev.date, scorers, true)!;
+      const trophy = await store.addEvent(save.id, input);
+      setEvents((x) => [trophy, ...x]);
+      // The same feature a sync writes for a cup win.
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event: trophy, context: contextFor(trophy), angle: "analysis", variant: 0,
+        special: { kind: "cup_win", note: trophy.description ?? trophy.title } as Special,
+      });
+      const a = await store.addArticle(save.id, { ...draft, eventId: trophy.id, publishedAt: trophy.date, source });
+      setArticles((x) => [a, ...x]);
+    },
     async writeFormAnalysis(months) {
       if (!save) throw new Error("No active save.");
       const period = buildPeriodReport(save, events, months);
@@ -314,6 +373,24 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         save, event, context: contextFor({ date: save.currentDate, players: event.players, clubs: [] }), angle: "analysis", period,
       });
       const a = await store.addArticle(save.id, { ...draft, category: "Analysis", publishedAt: save.currentDate, source });
+      setArticles((x) => [a, ...x]);
+      return a;
+    },
+    peekSave,
+    async writePlayerFeature(name) {
+      if (!save) throw new Error("No active save.");
+      const p = buildPlayerProfile(save, events, articles, name);
+      if (!p) throw new Error(`${name} isn't in this save.`);
+      // Like the form analysis, a feature has no event of its own: a stand-in carries the date and title.
+      const event: SaveEvent = {
+        id: `player-${name}-${save.currentDate}`, saveId: save.id, type: "milestone", title: `Player feature: ${name}`,
+        date: save.currentDate, players: [name], clubs: [], importance: 2, createdAt: new Date().toISOString(),
+      };
+      const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
+        save, event, context: contextFor({ date: save.currentDate, players: [name], clubs: [] }), angle: "analysis",
+        player: { name, facts: playerFacts(save, p), story: p.story },
+      });
+      const a = await store.addArticle(save.id, { ...draft, category: "Feature", tags: Array.from(new Set([name, ...draft.tags])), publishedAt: save.currentDate, source });
       setArticles((x) => [a, ...x]);
       return a;
     },
@@ -348,11 +425,12 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return s;
     },
     async importFmSave(summary, input, names, opts = {}) {
-      const { intoSaveId, autoWrite = true, onProgress } = opts;
+      const { intoSaveId, autoWrite = true, background = false, onProgress } = opts;
       const plan = buildImportPlan(summary, input, names);
       const league = leagueKey(summary);
       rememberIds(summary, { ...names, ...(league && input.league ? { [league]: input.league } : {}) }, input.country);
-      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}) };
+      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}),
+        ...(summary.humans?.length ? { humans: summary.humans.map((h) => ({ clubUid: h.clubUid, clubName: h.clubName, managerName: h.managerName })) } : {}), ...(summary.squad.length ? { squad: squadFrom(summary) } : {}) };
       let target: Save;
       let fresh = plan.events;
       onProgress?.("Saving your career");
@@ -386,9 +464,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
           review = seasonLabel(due);
         }
       }
-      window.localStorage.setItem(ACTIVE_KEY, target.id);
-      setActiveId(target.id);
-      await loadSaveData(target.id);
+      if (!background) {
+        window.localStorage.setItem(ACTIVE_KEY, target.id);
+        setActiveId(target.id);
+        await loadSaveData(target.id);
+      }
       return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
     },
     async writeChapter(plan, variant = 0) {

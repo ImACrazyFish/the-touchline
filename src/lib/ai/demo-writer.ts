@@ -145,7 +145,7 @@ function matchReport(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<
   let headline: string;
   let intro: string;
   const heroSur = heroName ? surname(heroName) : null;
-  if (result === "W") {
+  if (result === "W" && !m.penalties) {
     if (hero && hero.goals >= 3) {
       headline = pick([`${heroSur} hat-trick sinks ${opp}`, `${heroSur} hits a hat-trick as ${club} beat ${opp}`]);
       intro = `${hero.name} scored a hat-trick as ${resultClause}${comp}${meaning}.`;
@@ -168,7 +168,7 @@ function matchReport(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<
       headline = heroSur ? pick([`${heroSur} on target as ${club} beat ${opp}`, `${heroSur} leads ${club} past ${opp}`]) : `${club} see off ${opp}`;
       intro = `${hero ? `${hero.name} was on target as ` : heroName ? `${heroName} starred as ` : ""}${resultClause}${comp}${meaning}.`;
     }
-  } else if (result === "L") {
+  } else if (result === "L" && !m.penalties) {
     const villain = theirScorers[0];
     headline = derby ? pick([`Derby defeat for ${club} as ${opp} win ${score}`, `${opp} take derby honours against ${club}`])
       : runOver ? `${club}'s unbeaten run ends ${home ? "against" : "at"} ${opp}`
@@ -177,6 +177,22 @@ function matchReport(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Omit<
       : villain && villain.goals >= 2 ? `${surname(villain.name)} double sinks ${club}`
       : pick([`${club} beaten by ${opp}`, `${opp} too strong for ${club}`]);
     intro = `${villain ? `${villain.name} ${villain.goals >= 3 ? "scored a hat-trick" : villain.goals === 2 ? "scored twice" : "was on target"} as ` : ""}${resultClause}${comp}${lossMeaning}.`;
+  } else if (m.penalties) {
+    // A level knockout tie, settled from the spot.
+    const agg = /(\d+-\d+) on aggregate/.exec(event.description ?? "")?.[1];
+    const level = agg ? `${agg} on aggregate (${us}-${them} on the night)` : us === 0 ? "a goalless draw" : `a ${us}-${them} draw`;
+    const stage = round ? `${m.competition} ${round}` : m.competition;
+    if (m.penalties === "won") {
+      headline = round === "final" ? pick([`${club} win the ${m.competition} on penalties`, `Shootout glory for ${club} in the ${m.competition} final`])
+        : pick([`${club} edge past ${opp} on penalties`, `${club} hold their nerve to beat ${opp} in shootout`]);
+      intro = `${club} beat ${opp} on penalties after ${level} in the ${stage}${ourScorers[0] ? `, ${ourScorers[0].name} having scored in normal time` : ""}.`;
+    } else if (m.penalties === "lost") {
+      headline = pick([`${club} out on penalties to ${opp}`, `Shootout heartbreak for ${club} against ${opp}`]);
+      intro = `${club} went out of the ${m.competition}${round ? ` at the ${round} stage` : ""}, beaten on penalties by ${opp} after ${level}.`;
+    } else {
+      headline = pick([`${club} and ${opp} go to penalties in the ${stage}`, `${opp} tie goes all the way to a shootout`]);
+      intro = `${club} and ${opp} could not be separated in the ${stage}, ${level} taking the tie to penalties.`;
+    }
   } else {
     headline = us === 0 ? pick([`${club} and ${opp} play out goalless draw`, `Stalemate between ${club} and ${opp}`])
       : derby ? `Honours even in ${club} and ${opp} derby`
@@ -640,12 +656,29 @@ function periodAnalysis(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Dr
   return { headline, subheadline, body: paras.join("\n\n"), category: "Analysis", tags: [club, ...scorers.slice(0, 2).map((x) => x.name)] };
 }
 
+// ---- Player features ----------------------------------------------------------------------
+
+function playerFeature(req: GenerateArticleRequest, pick: <T>(a: T[]) => T): Draft {
+  const { save, player, context } = req;
+  const p = player!;
+  const sur = surname(p.name);
+  const body = [...p.story, ...(context.next ? [`Next up for ${save.clubName} is ${context.next}.`] : [])];
+  return {
+    headline: pick([`${p.name}: the story so far at ${save.clubName}`, `Inside ${sur}'s time at ${save.clubName}`, `${sur} in focus: the matches that shaped him`]),
+    subheadline: `The numbers and the turning points behind ${sur}'s career under ${save.managerName}`,
+    body: body.join("\n\n"),
+    category: "Feature",
+    tags: [p.name, save.clubName],
+  };
+}
+
 export function writeDemoArticle(req: GenerateArticleRequest): ArticleDraft {
   const { event } = req;
   const seed = hash(event.id + event.title) + (req.variant ?? 0) * 7919;
   const pick = chooser(seed);
   const draft =
-    req.period ? periodAnalysis(req, pick)
+    req.player ? playerFeature(req, pick)
+    : req.period ? periodAnalysis(req, pick)
     : req.special && event.match && (req.special.kind === "big_win" || req.special.kind === "upset") ? matchFeature(req, pick)
     : event.type === "trophy" || event.type === "relegation" ? seasonFeature(req, pick)
     : event.match ? matchReport(req, pick)

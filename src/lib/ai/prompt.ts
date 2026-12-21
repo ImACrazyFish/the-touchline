@@ -15,6 +15,8 @@ export interface GenerateArticleRequest {
   special?: Special;
   /** A form analysis over the last month or three months. */
   period?: PeriodReport;
+  /** A feature on one player, from his profile page. `story` is the profile's own text, for the template writer. */
+  player?: { name: string; facts: string[]; story: string[] };
 }
 
 const PUBLICATIONS = [
@@ -98,6 +100,10 @@ export function eventBrief(event: SaveEvent): string[] {
   if (event.match) {
     const m = event.match;
     lines.push(`MATCH (facts, do not alter): ${m.homeTeam} ${m.homeScore}-${m.awayScore} ${m.awayTeam}, ${m.competition}.`);
+    if (m.round) lines.push(`Round: ${m.round}.`);
+    if (m.penalties === "won") lines.push(`SHOOTOUT: the tie finished level and our club WON ON PENALTIES. Make the shootout part of the story. The shootout score is not known: do not invent it or name penalty takers.`);
+    else if (m.penalties === "lost") lines.push(`SHOOTOUT: the tie finished level and our club LOST ON PENALTIES (${event.clubs[0] ?? "the opponents"} went through). The shootout score is not known: do not invent it or name penalty takers.`);
+    else if (m.penalties === "unknown") lines.push("SHOOTOUT: the tie finished level and went to penalties; the result of the shootout is not known. Write it as a level match that went to a shootout without saying who won.");
     if (m.scorers?.length) lines.push(`Scorers: ${m.scorers.join(", ")}`);
     else lines.push("Scorers: none listed. Do not name any goalscorer.");
     if (m.redCards?.length) lines.push(`Red cards: ${m.redCards.join(", ")}`);
@@ -135,7 +141,13 @@ const SPECIAL_NOTE: Record<Special["kind"], string> = {
   cup_win: "A CUP-WIN FEATURE: the club has won a cup final. The final itself (score and scorers are in the brief), the road to the final from earlier results, the heroes, and what the trophy means.",
 };
 
-export function buildUserPrompt({ save, event, context, angle, variant, special, period }: GenerateArticleRequest): string {
+export function buildUserPrompt({ save, event, context, angle, variant, special, period, player }: GenerateArticleRequest): string {
+  if (player) {
+    const lines = [...saveBrief(save, context, event.date), "", `PLAYER FILE ON ${player.name} (verified facts):`, ...player.facts.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
+    lines.push(`ANGLE: a player feature on ${player.name}. Open with the one thing that defines his time at the club so far, then tell his story in order: how he arrived, the matches that shaped him, his numbers and whether he is rising or fading, and what comes next. Keep the focus on him, not on the team. Category: Feature.`);
+    lines.push(`Suggested publications: ${PUBLICATIONS.join(", ")}.`);
+    return lines.join("\n");
+  }
   if (period) {
     const lines = [...saveBrief(save, context, period.to), "", "FORM ANALYSIS BRIEF (verified numbers):", ...period.lines.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
     lines.push(`ANGLE: an analysis piece on ${save.clubName}'s ${period.label}. Open with a clear verdict (improving, stalling, in crisis, flying), then prove it: the record and points per game, the comparison with the period before, who has carried the team and who has dipped, squad changes and injuries, and the league position. End with what has to change or continue. Category: Analysis.`);

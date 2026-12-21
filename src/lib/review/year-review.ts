@@ -253,8 +253,10 @@ export function buildYearReview(save: Save, events: SaveEvent[], year: number): 
   const snapPos = snap?.title.match(/(\d+(st|nd|rd|th)) in the (.+)$/);
   let finish: string | null = snapPos ? `${snapPos[1]} in the ${snapPos[3]}` : null;
   if (!finish && seasonYearOf(save.currentDate) === year && save.leaguePosition) finish = `${ordinal(save.leaguePosition)} in the ${save.league}`;
-  const trophy = events.find((e) => inSeason(e) && (e.type === "trophy" || e.type === "promotion"));
-  if (trophy) finish = finish ? `${finish} · ${trophy.title}` : trophy.title;
+  // Every honour of the season, oldest first: a league title and a cup both belong in the line.
+  const honours = events.filter((e) => inSeason(e) && (e.type === "trophy" || e.type === "promotion"))
+    .sort((a, b) => a.date.localeCompare(b.date)).map((e) => e.title);
+  if (honours.length) finish = [finish, ...honours].filter(Boolean).join(" · ");
 
   const transfers = (types: SaveEvent["type"][]) => events
     .filter((e) => inSeason(e) && types.includes(e.type) && e.transfer && (!e.transfer.status || e.transfer.status === "Completed"))
