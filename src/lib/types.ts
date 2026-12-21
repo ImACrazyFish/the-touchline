@@ -32,7 +32,7 @@ export interface Save {
   leaguePosition: number;
   leagueSize: number;
   leagueTable?: LeagueRow[]; // the real table, when the save was imported from a .fm file
-  importedFrom?: { game: string; build: string; importedAt: string }; // last .fm import
+  importedFrom?: { game: string; build: string; importedAt: string; tactic?: { name: string; style: string; mentality: string | null } }; // last .fm import
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;

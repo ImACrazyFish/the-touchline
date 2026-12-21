@@ -326,6 +326,23 @@ def _finances(save: Any, club_uid: int) -> dict[str, Any] | None:
     }
 
 
+def _tactic(save: Any, club_uid: int) -> dict[str, Any] | None:
+    """The first team's first stored tactic: its name, FM style (e.g. "Custom Gegenpress") and mentality."""
+    rows = [t for t in save.tactics() if t.club_uid == club_uid]
+    if not rows:
+        return None
+    t = min(rows, key=lambda x: (x.team_slot if x.team_slot is not None else 99, x.index))
+    return {"name": t.name, "style": t.style_name, "mentality": _label(t.mentality)}
+
+
+def _local_rivals(save: Any, record: Any, fixtures: list[dict[str, Any]]) -> list[str]:
+    """Clubs from the same city that we actually play: the save has no rivals list fmsave can read."""
+    if record is None or record.city_id is None:
+        return []
+    opponents = {f["away"] if f["atHome"] else f["home"] for f in fixtures}
+    return sorted({c.name for c in save.clubs() if c.city_id == record.city_id and c.uid != record.uid and c.name in opponents})
+
+
 def summarise(path: str) -> str:
     c = _Collector()
     save = fmsave.open(path)
@@ -374,6 +391,8 @@ def summarise(path: str) -> str:
         result["names"] = c.run("names", lambda: _names(save, record, result["table"]), {"nationDbId": None, "competitionDbIds": {}})
         result["club"]["wageBill"] = c.run("wages", lambda: _wage_bill(save, uid), None)
         result["club"]["finances"] = c.run("finances", lambda: _finances(save, uid), None)
+        result["club"]["tactic"] = c.run("tactics", lambda: _tactic(save, uid), None)
+        result["club"]["localRivals"] = c.run("rivals", lambda: _local_rivals(save, record, result["fixtures"]), [])
         result["squad"] = c.run("players", lambda: _squad(save, uid), [])
         result["stats"] = c.run("season stats", lambda: _stats(save, uid), [])
         return json.dumps(result)

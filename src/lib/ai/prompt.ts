@@ -28,6 +28,8 @@ Return JSON only: {"headline": string, "subheadline": string, "body": string, "j
 export function saveBrief(save: Save, context: StoryContext, date: string): string[] {
   const lines: string[] = [];
   lines.push(`CLUB: ${save.clubName} (${save.country}, ${save.league}, season ${save.season}). Reputation: ${save.reputation}. Style of play: ${save.style}.`);
+  const tactic = save.importedFrom?.tactic;
+  if (tactic) lines.push(`MAIN TACTIC: "${tactic.name}", ${tactic.style}${tactic.mentality ? `, ${tactic.mentality.replace(/_/g, " ")} mentality` : ""}. Describe the approach in football terms, never quote the tactic's file name.`);
   lines.push(`MANAGER: ${save.managerName}. League position: ${save.leaguePosition}/${save.leagueSize}. Rivals: ${save.rivals.join(", ") || "none"}.`);
   lines.push(`IN-GAME DATE: ${date}. Recent form (oldest to newest): ${context.form || "n/a"}.`);
   return lines;

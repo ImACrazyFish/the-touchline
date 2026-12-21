@@ -234,5 +234,5 @@ function stripMeta(s: SaveInput & { id?: string; createdAt?: string; updatedAt?:
 
 /** What changes between two reads of the same career. Everything else stays as the user set it. */
 function pickProgress(s: SaveInput): Partial<SaveInput> {
-  return { season: s.season, currentDate: s.currentDate, leaguePosition: s.leaguePosition, leagueSize: s.leagueSize, wageBudget: s.wageBudget, transferBudget: s.transferBudget };
+  return { season: s.season, currentDate: s.currentDate, leaguePosition: s.leaguePosition, leagueSize: s.leagueSize, wageBudget: s.wageBudget, transferBudget: s.transferBudget, style: s.style };
 }
