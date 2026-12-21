@@ -14,7 +14,7 @@ const toSave = (r: Row): Save => ({
   currentDate: r.current_date_ingame, reputation: r.reputation, style: r.style, rivals: r.rivals,
   transferBudget: Number(r.transfer_budget), wageBudget: Number(r.wage_budget),
   leaguePosition: r.league_position, leagueSize: r.league_size,
-  leagueTable: r.league_table ?? undefined, competitions: r.competitions ?? undefined, importedFrom: r.imported_from ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
+  leagueTable: r.league_table ?? undefined, competitions: r.competitions ?? undefined, rivalDetails: r.rival_details ?? undefined, importedFrom: r.imported_from ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 const fromSave = (s: Partial<Save>): Row => {
@@ -24,7 +24,7 @@ const fromSave = (s: Partial<Save>): Row => {
     league: "league", managerName: "manager_name", season: "season", currentDate: "current_date_ingame",
     reputation: "reputation", style: "style", rivals: "rivals", transferBudget: "transfer_budget",
     wageBudget: "wage_budget", leaguePosition: "league_position", leagueSize: "league_size",
-    leagueTable: "league_table", competitions: "competitions", importedFrom: "imported_from",
+    leagueTable: "league_table", competitions: "competitions", rivalDetails: "rival_details", importedFrom: "imported_from",
   };
   for (const [k, col] of Object.entries(map)) if (k in s) r[col] = (s as Row)[k];
   return r;

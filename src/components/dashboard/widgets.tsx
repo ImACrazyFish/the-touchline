@@ -8,6 +8,7 @@ import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
 import { Badge, EmptyState, Panel, PanelHeader } from "@/components/ui/panel";
 import { Photo, photoForCategory } from "@/components/ui/photo";
 import { date, matchOutcome, money, outcomeClass, shortDate } from "@/lib/format";
+import { isChapterArticle } from "@/lib/documentary/chapters";
 import { buildStoryContext, ordinal, recentForm } from "@/lib/memory";
 
 export function Hero() {
@@ -65,8 +66,8 @@ export function Hero() {
 }
 
 export function LatestNews() {
-  const { articles } = useTouchline();
-  const [lead, ...rest] = articles;
+  const { articles: all } = useTouchline();
+  const [lead, ...rest] = all.filter((a) => !isChapterArticle(a));
   return (
     <Panel>
       <PanelHeader kicker="Newsroom" title="Latest stories" href="/newsroom" />

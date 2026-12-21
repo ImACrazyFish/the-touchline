@@ -109,6 +109,7 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     ...budgetsFrom(s, base),
     style: styleFrom(s) ?? base.style,
     rivals: rivalsFrom(s, base),
+    rivalDetails: s.club?.rivals?.length ? s.club.rivals : base.rivalDetails,
     leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
 }

@@ -19,7 +19,10 @@ export const EVENT_TYPES: { type: EventType; label: string; group: "Matches" | "
 ];
 
 // Created by other features rather than typed in by hand.
-const SYSTEM_TYPES: { type: EventType; label: string }[] = [{ type: "press_conference", label: "Press conference" }];
+const SYSTEM_TYPES: { type: EventType; label: string }[] = [
+  { type: "press_conference", label: "Press conference" },
+  { type: "documentary", label: "Documentary" },
+];
 
 export const TRANSFER_TYPES: EventType[] = ["signing", "sale", "transfer_rumour"];
 

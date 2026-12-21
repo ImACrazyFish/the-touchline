@@ -350,7 +350,7 @@ export function seasonCoverage(r: YearReview, events: SaveEvent[], articles: Art
   const inSeason = (d: string) => d >= r.start && d <= r.end;
   const weight = (a: Article) => (a.eventId ? byId.get(a.eventId)?.importance ?? 1 : 1) + (a.favourite ? 2 : 0);
   const headlines = articles
-    .filter((a) => a.eventId !== reviewEventId && inSeason(a.publishedAt))
+    .filter((a) => a.eventId !== reviewEventId && inSeason(a.publishedAt) && a.publication !== "The Touchline Films" && !a.tags.includes("Documentary"))
     .sort((a, b) => weight(b) - weight(a) || b.publishedAt.localeCompare(a.publishedAt))
     .slice(0, 6);
   const posts: (FanPost & { topic: string })[] = feeds

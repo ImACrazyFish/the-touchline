@@ -86,9 +86,10 @@ supabase/migrations/      database schema with RLS
 - Phase 1: dashboard, navigation, saves (create, switch, edit, delete), settings, schema, demo data. Done.
 - Phase 2 core: event system, newsroom (generate, another version, edit, save, delete, favourite, archive search), match reports, transfer storylines that develop step by step. Done.
 - Phase 3: press conferences (removed in December 2026 at the owner's request; old press events stay in the history) and fan reactions (simulated feed from supporters, rivals, neutrals, journalists, former players and pundits, with mood filters, clearly labelled as fictional). Done.
-- Rivalries and the documentary timeline read from the event history.
-- Phase 4 (season documentaries, chapters, deeper rivalry tracking): next.
+- Phase 4: season documentary (a prologue plus three acts per season: July to October, November to January, February to June), written chapter by chapter from the imported save events, with rewrite and a cinematic reader. Act III reuses the Year in Review facts instead of writing its own season summary. Rivalries now have a heat score (FM rivalry level, recent meetings, close games, red cards, transfers between the clubs, press mentions), head-to-head by season, a rivalry timeline, and a "Write rivalry feature" button. Chapters and rivalry heat feed back into the AI memory, so new articles can refer to them. Done.
 
-If you already ran `0001_init.sql` on Supabase, also run `supabase/migrations/0002_media.sql` for Phase 3.
+Chapters are stored as `documentary` events (externalKey `doc:<year>:<act>` or `doc:prologue`) plus an article from "The Touchline Films"; they are kept out of the newsroom and the Year in Review coverage.
+
+If you already ran `0001_init.sql` on Supabase, also run `supabase/migrations/0002_media.sql` for Phase 3, and `0005_rivalries.sql` for Phase 4 (rival intensity from the save).
 
 Photos are free stock images from Unsplash; if they can't load, a pitch texture is shown instead. All clubs, players and publications in the demo are fictional.

@@ -1,3 +1,4 @@
+import { rivalryStoryline } from "./rivalry";
 import { describeNext, eventInsights, nextMatch, type Fact, type UpcomingMatch } from "./stats-desk";
 import type { Save, SaveEvent } from "./types";
 
@@ -23,6 +24,8 @@ export interface ContextExtras {
   upcoming?: UpcomingMatch[];
   /** Events dated after the incoming one (later results), also for "what's next". */
   later?: SaveEvent[];
+  /** Written documentary chapters, oldest first: the long-term memory of the save. */
+  chapters?: { label: string; title: string; logline: string }[];
 }
 
 function resultFor(save: Save, e: SaveEvent): "W" | "D" | "L" | null {
@@ -99,8 +102,12 @@ export function relevantEvents(save: Save, history: SaveEvent[], incoming: Parti
   return scored.slice(0, limit).map((s) => s.e); // most relevant first
 }
 
-export function buildStoryContext(save: Save, history: SaveEvent[], incoming: Partial<SaveEvent>, extras: ContextExtras = {}): StoryContext {
+export function buildStoryContext(save: Save, rawHistory: SaveEvent[], incoming: Partial<SaveEvent>, extras: ContextExtras = {}): StoryContext {
+  // Documentary chapters are write-ups, not things that happened.
+  const history = rawHistory.filter((e) => e.type !== "documentary");
   const storylines: string[] = [];
+  const chapter = extras.chapters?.at(-1);
+  if (chapter) storylines.push(`Previously in the documentary (${chapter.label}): "${chapter.title}". ${chapter.logline}`);
   const form = recentForm(save, history);
   const streak = currentStreak(save, history);
   if (streak) storylines.push(`${save.clubName} are ${streak}.`);
@@ -116,6 +123,13 @@ export function buildStoryContext(save: Save, history: SaveEvent[], incoming: Pa
   }
 
   const unhappy = history.filter((e) => e.type === "player_unhappy" || e.type === "contract_dispute");
+  // A rival involved in this event: how heated is it, all told?
+  const date = incoming.date ?? save.currentDate;
+  for (const rival of save.rivals.filter((r) => (incoming.clubs ?? []).some((c) => c.toLowerCase() === r.toLowerCase()))) {
+    const line = rivalryStoryline(save, history, rival, date);
+    if (line) storylines.push(line);
+  }
+
   for (const u of unhappy) storylines.push(`Unresolved since ${monthName(u.date)}: ${u.title}.`);
 
   const played = history.some((e) => e.type === "match_result");

@@ -1,5 +1,6 @@
 "use client";
 import { Newspaper, PenLine, Search } from "lucide-react";
+import { isChapterArticle } from "@/lib/documentary/chapters";
 import { useMemo, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { ArticleCard } from "@/components/newsroom/article-card";
@@ -11,7 +12,8 @@ import { SyncWithFm } from "@/components/saves/fm-sync";
 const FILTERS = ["All", "Favourites", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
 
 export default function NewsroomPage() {
-  const { articles, updateArticle } = useTouchline();
+  const { articles: all, updateArticle } = useTouchline();
+  const articles = useMemo(() => all.filter((a) => !isChapterArticle(a)), [all]);
   // Children only render client-side (after the save loads), so reading the URL here is safe.
   const [open, setOpen] = useState(() => typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("new")));
   const [filter, setFilter] = useState("All");
