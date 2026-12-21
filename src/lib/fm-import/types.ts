@@ -35,6 +35,7 @@ export interface FmFixture {
   awayGoals: number | null;
   played: boolean;
   stadium: string | null;
+  stadiumUid?: number | null; // FM's ground id, how stadium picture packs name their files
   season?: number | null; // FM's season start year
 }
 
@@ -145,6 +146,8 @@ export interface FmSaveSummary {
   offers: FmOffer[];
   injuries: FmInjury[];
   competitions?: FmCompetition[];
+  /** FM ids of every club the app shows, for the user's own logo and stadium packs. */
+  clubBook?: { uid: number; name: string; short: string | null; stadiumUid: number | null }[];
   names: {
     nationDbId: number | null;
     competitionDbIds: Record<string, number>;

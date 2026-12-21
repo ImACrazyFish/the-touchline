@@ -5,7 +5,7 @@ import { useTouchline } from "@/components/providers/touchline";
 import { ArticleCard } from "@/components/newsroom/article-card";
 import { StoryStudio } from "@/components/newsroom/story-studio";
 import { Button } from "@/components/ui/button";
-import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Badge, EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui/panel";
 import { matchOutcome, outcomeClass, shortDate } from "@/lib/format";
 
@@ -47,7 +47,7 @@ export default function MatchReportsPage() {
                 return (
                   <li key={e.id} className="flex items-center gap-3 px-5 py-2.5">
                     <span className={`grid size-6 place-items-center border text-[0.65rem] font-bold ${outcomeClass[o.outcome]}`}>{o.outcome}</span>
-                    <Crest short={shortFor(o.opponent)} colors={colorsFor(o.opponent)} size={18} />
+                    <ClubCrest name={o.opponent} size={18} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm">{o.venue === "H" ? "vs" : "at"} {o.opponent}</p>
                       <p className="text-[0.68rem] text-mist">{shortDate(e.date)} · {e.match?.competition}</p>

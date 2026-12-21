@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
-import { Crest } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Logo } from "./logo";
 import { NAV } from "./nav";
 
@@ -63,7 +63,7 @@ function SaveSwitcher({ onNavigate }: { onNavigate?: () => void }) {
         className="flex w-full items-center gap-3 border border-line bg-panel-2 px-2.5 py-2 text-left transition-colors hover:border-line-strong"
         aria-expanded={open}
       >
-        {save ? <Crest short={save.clubShort} colors={save.clubColors} size={26} /> : <div className="size-[26px] border border-dashed border-line-strong" />}
+        {save ? <ClubCrest name={save.clubName} uid={save.importedFrom?.clubUid} short={save.clubShort} colors={save.clubColors} size={26} /> : <div className="size-[26px] border border-dashed border-line-strong" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-chalk">{save?.clubName ?? "No save yet"}</span>
           <span className="block truncate text-[0.7rem] text-fog">{save ? `${save.shared ? "Read only · " : ""}${save.season} · ${save.league}` : "Create one to begin"}</span>
@@ -79,7 +79,7 @@ function SaveSwitcher({ onNavigate }: { onNavigate?: () => void }) {
                   onClick={() => { selectSave(s.id); setOpen(false); onNavigate?.(); }}
                   className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-panel-3 ${s.id === save?.id ? "text-chalk" : "text-fog"}`}
                 >
-                  <Crest short={s.clubShort} colors={s.clubColors} size={18} />
+                  <ClubCrest name={s.clubName} uid={s.importedFrom?.clubUid} short={s.clubShort} colors={s.clubColors} size={18} />
                   <span className="min-w-0 flex-1 truncate">{s.name}</span>
                   {s.shared && <span className="text-[0.65rem] text-mist">Shared</span>}
                   {s.id === save?.id && <span className="size-1.5 rounded-full bg-pitch-300" />}

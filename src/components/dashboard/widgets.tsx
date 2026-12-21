@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { ButtonLink } from "@/components/ui/button";
-import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Badge, EmptyState, Panel, PanelHeader } from "@/components/ui/panel";
-import { Photo, photoForCategory } from "@/components/ui/photo";
+import { ArticlePhoto, StadiumPhoto } from "@/components/ui/photo";
 import { date, matchOutcome, money, outcomeClass, shortDate } from "@/lib/format";
 import { isChapterArticle } from "@/lib/documentary/chapters";
 import { buildStoryContext, ordinal, recentForm } from "@/lib/memory";
@@ -28,12 +28,12 @@ export function Hero() {
 
   return (
     <section className="relative overflow-hidden border border-line">
-      <Photo name="stadium" className="absolute inset-0 size-full opacity-45" />
+      <StadiumPhoto club={save.clubName} uid={save.importedFrom?.clubUid} name="stadium" className="absolute inset-0 size-full opacity-45" />
       <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/85 to-ink/40" />
       <div className="relative px-6 pb-6 pt-8 md:px-10 md:pt-12">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="flex items-center gap-5">
-            <Crest short={save.clubShort} colors={save.clubColors} size={64} />
+            <ClubCrest name={save.clubName} uid={save.importedFrom?.clubUid} short={save.clubShort} colors={save.clubColors} size={64} />
             <div>
               <p className="kicker mb-1.5">{save.league} · {save.season}</p>
               <h1 className="headline text-4xl font-semibold text-chalk md:text-5xl">{save.clubName}</h1>
@@ -76,7 +76,7 @@ export function LatestNews() {
       ) : (
         <div className="grid md:grid-cols-5">
           <Link href={`/newsroom/${lead.id}`} className="group relative block min-h-72 overflow-hidden border-line md:col-span-3 md:border-r">
-            <Photo name={photoForCategory(lead.category, lead.headline.length)} className="absolute inset-0 size-full transition-transform duration-700 group-hover:scale-[1.03]" />
+            <ArticlePhoto article={lead} className="absolute inset-0 size-full transition-transform duration-700 group-hover:scale-[1.03]" />
             <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/70 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-6">
               <Badge tone="green">{lead.category}</Badge>
@@ -119,7 +119,7 @@ export function RecentResults() {
             return (
               <li key={e.id} className="flex items-center gap-3 px-5 py-3">
                 <span className={`grid size-6 shrink-0 place-items-center border text-[0.65rem] font-bold ${outcomeClass[o.outcome]}`}>{o.outcome}</span>
-                <Crest short={shortFor(o.opponent)} colors={colorsFor(o.opponent)} size={20} />
+                <ClubCrest name={o.opponent} size={20} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-chalk">{o.venue === "H" ? "vs" : "at"} {o.opponent}</p>
                   <p className="text-[0.7rem] text-mist">{e.match?.competition} · {shortDate(e.date)}</p>
@@ -152,7 +152,7 @@ export function Fixtures() {
                   <p className="text-[0.6rem] font-semibold uppercase tracking-wider text-mist">{date(f.date, { month: "short" })}</p>
                   <p className="tabular text-lg font-semibold leading-none text-chalk">{date(f.date, { day: "numeric" })}</p>
                 </div>
-                <Crest short={shortFor(f.opponent)} colors={colorsFor(f.opponent)} size={20} />
+                <ClubCrest name={f.opponent} size={20} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-chalk">{f.venue === "H" ? "vs" : "at"} {f.opponent}</p>
                   <p className="text-[0.7rem] text-mist">{f.competition}</p>

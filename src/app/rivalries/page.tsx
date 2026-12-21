@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { Button } from "@/components/ui/button";
-import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
+import { ClubCrest } from "@/components/ui/club-crest";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ui/panel";
 import { date, outcomeClass, shortDate } from "@/lib/format";
 import { rivalryReport, type Heat, type RivalMoment, type RivalryReport } from "@/lib/rivalry";
@@ -134,9 +134,9 @@ function RivalryCard({ r, next, features, stories, busy, onFeature, onRemove }: 
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-5">
         <div className="flex items-center gap-3">
-          <Crest short={save.clubShort} colors={save.clubColors} size={34} />
+          <ClubCrest name={save.clubName} uid={save.importedFrom?.clubUid} short={save.clubShort} colors={save.clubColors} size={34} />
           <span className="text-xs font-semibold uppercase tracking-widest text-mist">vs</span>
-          <Crest short={shortFor(r.rival)} colors={colorsFor(r.rival)} size={34} />
+          <ClubCrest name={r.rival} size={34} />
           <div className="ml-2">
             <h2 className="headline text-2xl font-semibold">{r.rival}</h2>
             {r.fmLevel && <p className="text-xs text-mist">Rivalry level {r.fmLevel} in FM</p>}

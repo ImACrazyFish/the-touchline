@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ShareCardButton } from "@/components/share/share-card";
 import { Badge } from "@/components/ui/panel";
 import { WriterBadge } from "@/components/ui/writer-badge";
-import { Photo, photoForCategory } from "@/components/ui/photo";
+import { ArticlePhoto } from "@/components/ui/photo";
 import { readingTime, shortDate } from "@/lib/format";
 import type { Article } from "@/lib/types";
 
@@ -13,7 +13,7 @@ export function ArticleCard({ a, onFavourite, showImage = true }: { a: Article; 
     <div className="group relative flex flex-col border border-line bg-panel transition-colors hover:border-line-strong">
       {showImage && (
         <div className="relative aspect-[16/9] overflow-hidden">
-          <Photo name={photoForCategory(a.category, a.headline.length)} className="size-full transition-transform duration-700 group-hover:scale-[1.04]" />
+          <ArticlePhoto article={a} className="size-full transition-transform duration-700 group-hover:scale-[1.04]" />
           <div className="absolute inset-0 bg-gradient-to-t from-panel to-transparent" />
         </div>
       )}
