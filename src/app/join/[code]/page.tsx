@@ -47,6 +47,8 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
 
   const display = name ?? session?.user.email?.split("@")[0] ?? "";
   const clubs = saves.filter((s) => s.leagueId === invite.id);
+  // Managers in the .fm file whose career isn't in the league yet.
+  const absent = new Map(clubs.flatMap((s) => s.importedFrom?.humans ?? []).filter((h) => !clubs.some((s) => s.importedFrom?.clubUid === h.clubUid)).map((h) => [h.clubUid, h]));
   const takenBy = (s: Save) => league?.people.find((p) => !p.isMe && p.clubUid != null && p.clubUid === s.importedFrom?.clubUid)?.name;
 
   async function join(e: React.FormEvent) {
@@ -100,6 +102,11 @@ export default function JoinPage({ params }: { params: Promise<{ code: string }>
               </li>
             ))}
           </ul>
+          {absent.size > 0 && (
+            <p className="border-t border-line px-5 py-3 text-sm text-draw">
+              Not here yet: {[...absent.values()].map((h) => `${h.managerName ?? "a manager"} (${h.clubName})`).join(" and ")}. Ask {invite.invitedBy} to press Sync all managers on the League hub, then open this link again.
+            </p>
+          )}
           <div className="border-t border-line px-5 py-3">
             <Button variant="ghost" onClick={async () => { if (clubs[0]) await selectSave(clubs[0].id); router.push("/league-hub"); }}>I&apos;m only here to read</Button>
           </div>

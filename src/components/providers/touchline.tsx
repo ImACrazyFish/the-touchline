@@ -505,13 +505,14 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
       } else {
         target = await store.createSave({ ...input, leagueTable: plan.table, competitions: plan.competitions, importedFrom });
-        // Another manager from a career you already share joins that league.
-        const leagueId = saves.find((s) => !s.shared && s.leagueId && sameCareer(s, target))?.leagueId;
-        if (leagueId) {
-          await shareSave(target.id, leagueId);
-          target = { ...target, leagueId };
-        }
         setSaves((x) => [target, ...x]);
+      }
+      // Another manager from a career you already share joins that league, whether new here or imported before.
+      const leagueId = target.leagueId ? undefined : saves.find((s) => !s.shared && s.leagueId && sameCareer(s, target))?.leagueId;
+      if (leagueId) {
+        await shareSave(target.id, leagueId);
+        target = { ...target, leagueId };
+        setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
       }
       const created = await store.addEvents(target.id, fresh);
       await store.replaceFixtures(target.id, plan.fixtures);
