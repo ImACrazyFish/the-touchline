@@ -35,6 +35,14 @@ export interface FmFixture {
   awayGoals: number | null;
   played: boolean;
   stadium: string | null;
+  season?: number | null; // FM's season start year
+}
+
+/** A competition the first team plays in this season: every table (groups too) and every match. */
+export interface FmCompetition {
+  competitionId: number | null;
+  tables: { rows: FmTableRow[] }[];
+  matches: { date: string | null; round: string | null; roundCode?: number | null; home: string; away: string; homeGoals: number | null; awayGoals: number | null; played: boolean; us: boolean }[];
 }
 
 export interface FmTableRow {
@@ -131,6 +139,7 @@ export interface FmSaveSummary {
   transfers: FmTransfer[];
   offers: FmOffer[];
   injuries: FmInjury[];
+  competitions?: FmCompetition[];
   names: { nationDbId: number | null; competitionDbIds: Record<string, number> };
   warnings: string[];
 }
