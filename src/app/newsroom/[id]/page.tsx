@@ -5,6 +5,7 @@ import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
+import { ArticleReactions } from "@/components/fans/article-reactions";
 import { ArticleCard } from "@/components/newsroom/article-card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
@@ -97,6 +98,8 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
           </article>
         )}
       </div>
+
+      {!editing && <ArticleReactions article={a} />}
 
       {related.length > 0 && (
         <section className="mx-auto mt-16 max-w-6xl">

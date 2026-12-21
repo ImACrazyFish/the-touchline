@@ -63,18 +63,21 @@ src/
   lib/
     types.ts              domain model (Save, SaveEvent, Article, ...)
     memory.ts             the save's memory: relevant past events + storylines
+    stats-desk.ts         comparisons with earlier matches: runs, season bests, head-to-head, player tallies
     ai/prompt.ts          what the AI is told (facts locked, history included)
     ai/openai.ts          OpenAI call with JSON output + validation
-    ai/demo-writer.ts     offline writer used in demo mode
-    ai/media.ts           prompts for press conferences and the fan feed
-    ai/demo-media.ts      offline press and fan writers
+    ai/demo-writer.ts     offline writer used in demo mode (built like a real match report)
+    ai/media.ts           prompts for the fan feed
+    ai/demo-media.ts      offline fan writer
     store/                DataStore interface: local (demo) and Supabase backends
 supabase/migrations/      database schema with RLS
 ```
 
 **The event system is the backbone.** Every match, transfer, injury or bust-up is a `SaveEvent` in one history per save. The newsroom, match reports, transfer tracker, rivalries and the documentary timeline all read from it.
 
-**Memory.** Before a story is written, `lib/memory.ts` scores every earlier event for relevance (same players, same clubs, rivals, unresolved issues like an unhappy player, recency) and detects running storylines (win streaks, derby results, league position). That context is sent with the new event, so a January transfer story about a striker remembers he complained about playing time in October.
+**Memory.** Before a story is written, `lib/memory.ts` scores every earlier event for relevance (same players, same clubs, rivals, unresolved issues like an unhappy player, recency) and detects running storylines (win streaks, derby results, league position). That context is sent with the new event, so a January transfer story about a striker remembers he complained about playing time in October. `lib/stats-desk.ts` adds verified comparisons ("a fourth straight win", "his seventh goal of the season", "their first clean sheet in six", the last meeting with the same opponent) and the next fixture, which both the AI and the offline writer build the story around.
+
+**Fan reactions under every story.** The first time a story is opened, a feed of supporters, rivals, pundits and journalists reacting to it is written and kept with the story.
 
 **Facts are locked.** The prompt marks scores, scorers, fees and dates as fixed, and tells the model not to name scorers when none were given.
 
@@ -82,7 +85,7 @@ supabase/migrations/      database schema with RLS
 
 - Phase 1: dashboard, navigation, saves (create, switch, edit, delete), settings, schema, demo data. Done.
 - Phase 2 core: event system, newsroom (generate, another version, edit, save, delete, favourite, archive search), match reports, transfer storylines that develop step by step. Done.
-- Phase 3: press conferences (seven types, one question at a time, five response styles, optional talking point, saved to history, can be turned into a story) and fan reactions (simulated feed from supporters, rivals, neutrals, journalists, former players and pundits, with mood filters, clearly labelled as fictional). Done.
+- Phase 3: press conferences (removed in December 2026 at the owner's request; old press events stay in the history) and fan reactions (simulated feed from supporters, rivals, neutrals, journalists, former players and pundits, with mood filters, clearly labelled as fictional). Done.
 - Rivalries and the documentary timeline read from the event history.
 - Phase 4 (season documentaries, chapters, deeper rivalry tracking): next.
 

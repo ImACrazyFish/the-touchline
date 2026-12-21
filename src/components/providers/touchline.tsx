@@ -8,10 +8,9 @@ import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
-import { PRESS_KIND_LABEL } from "@/lib/ai/media";
 import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
-import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, PressConference, PressExchange, PressKind, PressQuestion, ResponseStyle, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
+import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
 import { useToast } from "./toast";
 
 const ACTIVE_KEY = "touchline:active-save";
@@ -30,15 +29,12 @@ interface TouchlineState {
   articles: Article[];
   fixtures: Fixture[];
   table: LeagueRow[];
-  pressConferences: PressConference[];
   fanFeeds: FanFeed[];
-  askPressQuestions(kind: PressKind, opts: { topic?: SaveEvent; fixture?: Fixture }): Promise<{ questions: PressQuestion[]; source: "ai" | "demo" }>;
-  answerPressQuestion(kind: PressKind, q: PressQuestion, style: ResponseStyle, note: string, previous: PressExchange[]): Promise<string>;
-  savePressConference(kind: PressKind, exchanges: PressExchange[], topic?: SaveEvent): Promise<PressConference>;
-  deletePressConference(id: string): Promise<void>;
   generateFanFeed(topic: SaveEvent, moods: FanMood[]): Promise<{ posts: FanPost[]; source: "ai" | "demo" }>;
   saveFanFeed(topic: SaveEvent, posts: FanPost[], source: "ai" | "demo"): Promise<FanFeed>;
   deleteFanFeed(id: string): Promise<void>;
+  /** The fan reactions under an article: written once, then kept with the story. `fresh` writes a new set. */
+  articleFanFeed(article: Article, opts?: { fresh?: boolean }): Promise<FanFeed>;
   selectSave(id: string): void;
   createSave(input: SaveInput): Promise<Save>;
   /** Create a save from a .fm file, or bring an existing save up to date with a newer copy of it. */
@@ -72,7 +68,6 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<SaveEvent[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
-  const [pressConferences, setPress] = useState<PressConference[]>([]);
   const [fanFeeds, setFeeds] = useState<FanFeed[]>([]);
 
   // Server capabilities (is an OpenAI key configured?)
@@ -104,12 +99,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   }, [store]);
 
   const loadSaveData = useCallback(async (id: string | null) => {
-    if (!id) { setEvents([]); setArticles([]); setFixtures([]); setPress([]); setFeeds([]); return; }
-    const [e, a, f, p, fd] = await Promise.all([
-      store.listEvents(id), store.listArticles(id), store.listFixtures(id), store.listPressConferences(id), store.listFanFeeds(id),
+    if (!id) { setEvents([]); setArticles([]); setFixtures([]); setFeeds([]); return; }
+    const [e, a, f, fd] = await Promise.all([
+      store.listEvents(id), store.listArticles(id), store.listFixtures(id), store.listFanFeeds(id),
     ]);
     setEvents(e); setArticles(a); setFixtures(f);
-    setPress(p.sort((x, y) => y.heldOn.localeCompare(x.heldOn) || y.createdAt.localeCompare(x.createdAt)));
     setFeeds(fd.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
   }, [store]);
 
@@ -152,14 +146,16 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
 
   const contextFor = (incoming: Partial<SaveEvent>) => {
     const date = incoming.date ?? save!.currentDate;
-    return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming);
+    return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming, {
+      upcoming: fixtures, later: events.filter((e) => e.date > date),
+    });
   };
 
   /**
    * The automatic newsroom: after an import, write match reports for the newest results, stories
    * for transfers, injuries and bids, a season round-up, and fan reactions to the latest match.
    */
-  const writeNewsroom = async (target: Save, history: SaveEvent[], created: SaveEvent[], onProgress?: (t: string) => void) => {
+  const writeNewsroom = async (target: Save, history: SaveEvent[], created: SaveEvent[], upcoming: Omit<Fixture, "id" | "saveId">[], onProgress?: (t: string) => void) => {
     const newest = (list: SaveEvent[], n: number) => [...list].sort((a, b) => b.date.localeCompare(a.date)).slice(0, n);
     const matches = newest(created.filter((e) => e.type === "match_result"), 5);
     const moves = newest(created.filter((e) => e.type === "signing" || e.type === "sale"), 4);
@@ -174,7 +170,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       ...roundUp.map((event) => ({ event, angle: "analysis" as const })),
     ];
     // A match counts towards its own form and streak ("now unbeaten in five").
-    const ctx = (e: SaveEvent) => buildStoryContext(target, history.filter((h) => (h.id !== e.id || e.type === "match_result") && h.date <= e.date), e);
+    const ctx = (e: SaveEvent) => buildStoryContext(target, history.filter((h) => (h.id !== e.id || e.type === "match_result") && h.date <= e.date), e, {
+      upcoming, later: history.filter((h) => h.date > e.date),
+    });
     let written = 0;
     for (const [i, { event, angle }] of jobs.entries()) {
       onProgress?.(`Writing story ${i + 1} of ${jobs.length}: ${event.title}`);
@@ -211,47 +209,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     articles: sortedArticles,
     fixtures,
     table,
-    pressConferences,
     fanFeeds,
-    async askPressQuestions(kind, { topic, fixture }) {
-      if (!save) throw new Error("No active save.");
-      // Include the topic itself: after a match, the streak should count that match.
-      const context = contextFor({ date: topic?.date ?? save.currentDate, players: topic?.players ?? [], clubs: topic?.clubs ?? (fixture ? [fixture.opponent] : []) });
-      return aiPost("/api/press/questions", { save, kind, context, topic, fixture });
-    },
-    async answerPressQuestion(kind, question, style, note, previous) {
-      if (!save) throw new Error("No active save.");
-      const context = contextFor({ date: save.currentDate, players: [], clubs: [] });
-      const res = await aiPost<{ answer: string }>("/api/press/answer", {
-        save, kind, context, question, style, note, previous: previous.map((p) => ({ question: p.question, answer: p.answer })),
-      });
-      return res.answer;
-    },
-    async savePressConference(kind, exchanges, topic) {
-      if (!save) throw new Error("No active save.");
-      const heldOn = topic?.date ?? save.currentDate;
-      const boldest = exchanges.find((x) => x.style === "Aggressive" || x.style === "Honest") ?? exchanges[0];
-      // The presser becomes part of the save's history, so later stories can quote it.
-      const ev = await store.addEvent(save.id, {
-        type: "press_conference",
-        title: `${PRESS_KIND_LABEL[kind]} press conference${topic ? ` after ${topic.title}` : ""}`,
-        description: boldest ? `${save.managerName} (${boldest.style.toLowerCase()}) on "${boldest.question}": "${boldest.answer}"` : undefined,
-        date: heldOn,
-        players: topic?.players ?? [],
-        clubs: topic?.clubs ?? [],
-        importance: exchanges.some((x) => x.style === "Aggressive") ? 2 : 1,
-      });
-      setEvents((x) => [ev, ...x]);
-      const pc = await store.addPressConference(save.id, { kind, heldOn, exchanges, eventId: ev.id, topicEventId: topic?.id });
-      setPress((x) => [pc, ...x]);
-      return pc;
-    },
-    async deletePressConference(id) {
-      const pc = pressConferences.find((p) => p.id === id);
-      await store.deletePressConference(id);
-      if (pc?.eventId) { await store.deleteEvent(pc.eventId); setEvents((x) => x.filter((e) => e.id !== pc.eventId)); }
-      setPress((x) => x.filter((p) => p.id !== id));
-    },
     async generateFanFeed(topic, moods) {
       if (!save) throw new Error("No active save.");
       return aiPost("/api/fans/generate", { save, context: contextFor(topic), topic, moods, count: 10 });
@@ -265,6 +223,25 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async deleteFanFeed(id) {
       await store.deleteFanFeed(id);
       setFeeds((x) => x.filter((f) => f.id !== id));
+    },
+    async articleFanFeed(article, opts) {
+      if (!save) throw new Error("No active save.");
+      // Feeds link to events (a database reference), so a story without one is matched on its headline.
+      const existing = fanFeeds.find((f) => (article.eventId ? f.eventId === article.eventId : !f.eventId && f.topic === article.headline));
+      if (existing && !opts?.fresh) return existing;
+      // A story with no event behind it: the fans react to the story itself.
+      const topic: SaveEvent = events.find((e) => e.id === article.eventId) ?? {
+        id: article.id, saveId: save.id, type: "milestone", title: article.headline, description: article.subheadline,
+        date: article.publishedAt, players: article.tags.filter((t) => t !== save.clubName), clubs: [], importance: 2, createdAt: article.createdAt,
+      };
+      const { posts, source } = await aiPost<{ posts: FanPost[]; source: "ai" | "demo" }>("/api/fans/generate", {
+        save, context: contextFor(topic), topic, count: 8,
+        article: { headline: article.headline, subheadline: article.subheadline, publication: article.publication },
+      });
+      const feed = await store.addFanFeed(save.id, { eventId: article.eventId, topic: topic.title, posts, source });
+      if (existing) await store.deleteFanFeed(existing.id).catch(() => undefined);
+      setFeeds((x) => [feed, ...x.filter((f) => f.id !== existing?.id)]);
+      return feed;
     },
     selectSave,
     async createSave(input) {
@@ -303,7 +280,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       let stories = 0;
       if (autoWrite && created.length) {
         const history = await store.listEvents(target.id);
-        stories = await writeNewsroom(target, history, created, onProgress);
+        stories = await writeNewsroom(target, history, created, plan.fixtures, onProgress);
       }
       window.localStorage.setItem(ACTIVE_KEY, target.id);
       setActiveId(target.id);

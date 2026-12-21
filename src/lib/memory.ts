@@ -1,3 +1,4 @@
+import { describeNext, eventInsights, nextMatch, type Fact, type UpcomingMatch } from "./stats-desk";
 import type { Save, SaveEvent } from "./types";
 
 // The "memory" of a save: picks the earlier events that matter for a new story,
@@ -9,6 +10,19 @@ export interface StoryContext {
   streak: string | null; // human readable, e.g. "unbeaten in 10 league matches"
   storylines: string[];
   relevantEvents: SaveEvent[];
+  /** Stats-desk comparisons with earlier matches and the season so far. */
+  insights?: string[];
+  /** The same comparisons with their kind, for the template writer. */
+  facts?: Fact[];
+  /** The next match after this event, e.g. "a trip to Ajax in the Eredivisie on Saturday 14 December". */
+  next?: string | null;
+}
+
+export interface ContextExtras {
+  /** Upcoming fixtures, for the "what's next" line. */
+  upcoming?: UpcomingMatch[];
+  /** Events dated after the incoming one (later results), also for "what's next". */
+  later?: SaveEvent[];
 }
 
 function resultFor(save: Save, e: SaveEvent): "W" | "D" | "L" | null {
@@ -85,7 +99,7 @@ export function relevantEvents(save: Save, history: SaveEvent[], incoming: Parti
   return scored.slice(0, limit).map((s) => s.e); // most relevant first
 }
 
-export function buildStoryContext(save: Save, history: SaveEvent[], incoming: Partial<SaveEvent>): StoryContext {
+export function buildStoryContext(save: Save, history: SaveEvent[], incoming: Partial<SaveEvent>, extras: ContextExtras = {}): StoryContext {
   const storylines: string[] = [];
   const form = recentForm(save, history);
   const streak = currentStreak(save, history);
@@ -109,7 +123,11 @@ export function buildStoryContext(save: Save, history: SaveEvent[], incoming: Pa
   if (played && save.leaguePosition <= 3) storylines.push(`Currently ${ordinal(save.leaguePosition)} in the ${save.league}, title talk is growing.`);
   else if (played && save.leaguePosition >= save.leagueSize - 2) storylines.push(`Currently ${ordinal(save.leaguePosition)}, in the relegation zone.`);
 
-  return { form, streak, storylines, relevantEvents: relevantEvents(save, history, incoming) };
+  const full = incoming.type && incoming.date ? (incoming as SaveEvent) : null;
+  const facts = full ? eventInsights(save, history, { ...full, players: full.players ?? [], clubs: full.clubs ?? [], createdAt: full.createdAt ?? "" }) : [];
+  const insights = facts.map((f) => f.text);
+  const next = incoming.date ? describeNext(nextMatch(save, incoming.date, extras.later ?? [], extras.upcoming ?? [])) : null;
+  return { form, streak, storylines, relevantEvents: relevantEvents(save, history, incoming), insights, facts, next };
 }
 
 export function ordinal(n: number) {
