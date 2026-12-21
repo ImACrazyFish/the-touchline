@@ -9,6 +9,8 @@ import { supabaseStore } from "@/lib/store/supabase-store";
 import type { DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
 import { PRESS_KIND_LABEL } from "@/lib/ai/media";
+import { buildImportPlan, type CompetitionNames } from "@/lib/fm-import/map";
+import type { FmSaveSummary } from "@/lib/fm-import/types";
 import type { Article, ArticleDraft, FanFeed, FanMood, FanPost, Fixture, LeagueRow, PressConference, PressExchange, PressKind, PressQuestion, ResponseStyle, Save, SaveEvent, SaveEventInput, SaveInput } from "@/lib/types";
 import { useToast } from "./toast";
 
@@ -39,6 +41,8 @@ interface TouchlineState {
   deleteFanFeed(id: string): Promise<void>;
   selectSave(id: string): void;
   createSave(input: SaveInput): Promise<Save>;
+  /** Create a save from a .fm file, or bring an existing save up to date with a newer copy of it. */
+  importFmSave(summary: FmSaveSummary, input: SaveInput, names: CompetitionNames, intoSaveId?: string): Promise<{ save: Save; added: number; fixtures: number }>;
   updateSave(patch: Partial<SaveInput>): Promise<void>;
   deleteSave(id: string): Promise<void>;
   addEvent(input: SaveEventInput): Promise<SaveEvent>;
@@ -225,6 +229,28 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       setSaves((x) => [s, ...x]);
       selectSave(s.id);
       return s;
+    },
+    async importFmSave(summary, input, names, intoSaveId) {
+      const plan = buildImportPlan(summary, input, names);
+      const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString() };
+      let target: Save;
+      let fresh = plan.events;
+      if (intoSaveId) {
+        target = await store.updateSave(intoSaveId, {
+          currentDate: input.currentDate, season: input.season, leaguePosition: input.leaguePosition,
+          leagueSize: input.leagueSize, leagueTable: plan.table, importedFrom,
+        });
+        const known = new Set((await store.listEvents(intoSaveId)).map((e) => e.externalKey).filter(Boolean));
+        fresh = plan.events.filter((e) => !e.externalKey || !known.has(e.externalKey));
+        setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
+      } else {
+        target = await store.createSave({ ...input, leagueTable: plan.table, importedFrom });
+        setSaves((x) => [target, ...x]);
+      }
+      await store.addEvents(target.id, fresh);
+      await store.replaceFixtures(target.id, plan.fixtures);
+      selectSave(target.id);
+      return { save: target, added: fresh.length, fixtures: plan.fixtures.length };
     },
     async updateSave(patch) {
       if (!save) return;

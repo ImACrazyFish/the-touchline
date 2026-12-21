@@ -13,7 +13,8 @@ const toSave = (r: Row): Save => ({
   country: r.country, league: r.league, managerName: r.manager_name, season: r.season,
   currentDate: r.current_date_ingame, reputation: r.reputation, style: r.style, rivals: r.rivals,
   transferBudget: Number(r.transfer_budget), wageBudget: Number(r.wage_budget),
-  leaguePosition: r.league_position, leagueSize: r.league_size, createdAt: r.created_at, updatedAt: r.updated_at,
+  leaguePosition: r.league_position, leagueSize: r.league_size,
+  leagueTable: r.league_table ?? undefined, importedFrom: r.imported_from ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 const fromSave = (s: Partial<Save>): Row => {
@@ -23,6 +24,7 @@ const fromSave = (s: Partial<Save>): Row => {
     league: "league", managerName: "manager_name", season: "season", currentDate: "current_date_ingame",
     reputation: "reputation", style: "style", rivals: "rivals", transferBudget: "transfer_budget",
     wageBudget: "wage_budget", leaguePosition: "league_position", leagueSize: "league_size",
+    leagueTable: "league_table", importedFrom: "imported_from",
   };
   for (const [k, col] of Object.entries(map)) if (k in s) r[col] = (s as Row)[k];
   return r;
@@ -31,7 +33,7 @@ const fromSave = (s: Partial<Save>): Row => {
 const toEvent = (r: Row): SaveEvent => ({
   id: r.id, saveId: r.save_id, type: r.type, title: r.title, description: r.description ?? undefined,
   date: r.event_date, players: r.players, clubs: r.clubs, importance: r.importance,
-  match: r.match ?? undefined, transfer: r.transfer ?? undefined, createdAt: r.created_at,
+  match: r.match ?? undefined, transfer: r.transfer ?? undefined, externalKey: r.external_key ?? undefined, createdAt: r.created_at,
 });
 
 const toArticle = (r: Row): Article => ({
@@ -85,30 +87,37 @@ export const supabaseStore: DataStore = {
     return (rows as Row[]).map(toEvent);
   },
   async addEvent(saveId, e) {
+    const [ev] = await supabaseStore.addEvents(saveId, [e]);
+    return ev;
+  },
+  async addEvents(saveId, inputs) {
+    if (!inputs.length) return [];
     const sb = getSupabase();
-    const row = check(
-      await sb.from("events").insert({
+    const rows = check(
+      await sb.from("events").insert(inputs.map((e) => ({
         save_id: saveId, type: e.type, title: e.title, description: e.description ?? null, event_date: e.date,
         players: e.players, clubs: e.clubs, importance: e.importance, match: e.match ?? null, transfer: e.transfer ?? null,
-      }).select().single(),
-    ) as Row;
-    if (e.match) {
-      const m = e.match;
-      await sb.from("matches").insert({
-        save_id: saveId, event_id: row.id, match_date: e.date, home_team: m.homeTeam, away_team: m.awayTeam,
+        external_key: e.externalKey ?? null,
+      }))).select(),
+    ) as Row[];
+    // Rows come back in insert order.
+    const matches = inputs.flatMap((e, i) => (e.match ? [{ e, m: e.match, id: rows[i].id }] : []));
+    if (matches.length) {
+      check(await sb.from("matches").insert(matches.map(({ e, m, id }) => ({
+        save_id: saveId, event_id: id, match_date: e.date, home_team: m.homeTeam, away_team: m.awayTeam,
         home_score: m.homeScore, away_score: m.awayScore, competition: m.competition, scorers: m.scorers ?? [],
         red_cards: m.redCards ?? [], injuries: m.injuries ?? [], key_events: m.keyEvents ?? null,
         tactical_context: m.tacticalContext ?? null, manager_comments: m.managerComments ?? null,
-      });
+      }))));
     }
-    if (e.transfer) {
-      const t = e.transfer;
-      await sb.from("transfers").insert({
-        save_id: saveId, event_id: row.id, player: t.player, age: t.age ?? null, position: t.position ?? null,
+    const transfers = inputs.flatMap((e, i) => (e.transfer ? [{ t: e.transfer, id: rows[i].id }] : []));
+    if (transfers.length) {
+      check(await sb.from("transfers").insert(transfers.map(({ t, id }) => ({
+        save_id: saveId, event_id: id, player: t.player, age: t.age ?? null, position: t.position ?? null,
         from_club: t.fromClub, to_club: t.toClub, fee: t.fee ?? null, contract: t.contract ?? null, status: t.status ?? null,
-      });
+      }))));
     }
-    return toEvent(row);
+    return rows.map(toEvent);
   },
   async deleteEvent(id) {
     check(await getSupabase().from("events").delete().eq("id", id));
@@ -137,6 +146,15 @@ export const supabaseStore: DataStore = {
   async listFixtures(saveId) {
     const rows = check(await getSupabase().from("fixtures").select("*").eq("save_id", saveId).order("fixture_date"));
     return (rows as Row[]).map((r): Fixture => ({ id: r.id, saveId: r.save_id, date: r.fixture_date, opponent: r.opponent, venue: r.venue, competition: r.competition }));
+  },
+  async replaceFixtures(saveId, fixtures) {
+    const sb = getSupabase();
+    check(await sb.from("fixtures").delete().eq("save_id", saveId));
+    if (!fixtures.length) return [];
+    const rows = check(await sb.from("fixtures").insert(fixtures.map((f) => ({
+      save_id: saveId, fixture_date: f.date, opponent: f.opponent, venue: f.venue, competition: f.competition,
+    }))).select()) as Row[];
+    return rows.map((r): Fixture => ({ id: r.id, saveId: r.save_id, date: r.fixture_date, opponent: r.opponent, venue: r.venue, competition: r.competition }));
   },
   async listPressConferences(saveId) {
     const rows = check(await getSupabase().from("press_conferences").select("*").eq("save_id", saveId).order("held_on", { ascending: false }));

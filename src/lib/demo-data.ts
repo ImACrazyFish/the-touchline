@@ -163,6 +163,7 @@ const OTHERS: [string, number, number, number, number, number][] = [
 ];
 
 export function buildTable(save: Save, events: SaveEvent[]): LeagueRow[] {
+  if (save.leagueTable?.length) return save.leagueTable; // the real table from an imported .fm save
   const ours: LeagueRow = { club: save.clubName, played: 0, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0, points: 0 };
   for (const e of events) {
     if (e.type !== "match_result" || !e.match || e.match.competition !== save.league) continue;

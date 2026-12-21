@@ -92,6 +92,11 @@ export const localStore: DataStore = {
     mutate((db) => db.events.push(ev));
     return ev;
   },
+  async addEvents(saveId, inputs) {
+    const evs: SaveEvent[] = inputs.map((input) => ({ ...input, id: uid("ev-"), saveId, createdAt: nowIso() }));
+    mutate((db) => db.events.push(...evs));
+    return evs;
+  },
   async deleteEvent(id) {
     mutate((db) => {
       db.events = db.events.filter((e) => e.id !== id);
@@ -122,6 +127,13 @@ export const localStore: DataStore = {
   },
   async listFixtures(saveId) {
     return read().fixtures.filter((f) => f.saveId === saveId);
+  },
+  async replaceFixtures(saveId, fixtures) {
+    const rows: Fixture[] = fixtures.map((f) => ({ ...f, id: uid("fx-"), saveId }));
+    mutate((db) => {
+      db.fixtures = [...db.fixtures.filter((f) => f.saveId !== saveId), ...rows];
+    });
+    return rows;
   },
   async listPressConferences(saveId) {
     return read().pressConferences.filter((p) => p.saveId === saveId);
