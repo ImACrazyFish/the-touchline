@@ -26,8 +26,29 @@ export interface ImportPlan {
 
 const compKey = (id: number | null) => (id === null ? "none" : String(id));
 
+/** The league is the competition of the table, or before the first league match, the one with the most fixtures. */
 export function leagueKey(s: FmSaveSummary): string | null {
-  return s.table ? compKey(s.table.competitionId) : null;
+  if (s.table) return compKey(s.table.competitionId);
+  const counts = new Map<string, number>();
+  for (const f of s.fixtures) counts.set(compKey(f.competitionId), (counts.get(compKey(f.competitionId)) ?? 0) + 1);
+  const [best] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return best && best[1] >= 10 ? best[0] : null;
+}
+
+/** League fixtures of the season the save is in: a save holds earlier seasons too. */
+function currentLeagueDates(s: FmSaveSummary): string[] {
+  const league = leagueKey(s);
+  const dates = s.fixtures.filter((f) => f.date && compKey(f.competitionId) === league).map((f) => f.date!).sort();
+  if (!dates.length) return [];
+  // Split into seasons wherever the league pauses for more than 45 days.
+  const blocks: string[][] = [[dates[0]]];
+  for (let i = 1; i < dates.length; i++) {
+    const gap = (Date.parse(dates[i]) - Date.parse(dates[i - 1])) / 86_400_000;
+    if (gap > 45) blocks.push([]);
+    blocks[blocks.length - 1].push(dates[i]);
+  }
+  const now = s.gameDate ?? dates[dates.length - 1];
+  return blocks.find((b) => b[b.length - 1] >= now) ?? blocks[blocks.length - 1];
 }
 
 export function competitionsIn(s: FmSaveSummary): CompetitionSummary[] {
@@ -51,8 +72,7 @@ function shortDate(iso: string) {
 
 /** "2027/28" for an August-May season, "2027" when the league plays within one calendar year. */
 export function seasonFor(s: FmSaveSummary): string {
-  const league = leagueKey(s);
-  const dates = s.fixtures.filter((f) => f.date && compKey(f.competitionId) === league).map((f) => f.date!).sort();
+  const dates = currentLeagueDates(s);
   const year = (d: string) => Number(d.slice(0, 4));
   if (dates.length >= 2 && year(dates[0]) === year(dates[dates.length - 1])) return String(year(dates[0]));
   const ref = dates[0] ?? s.gameDate ?? "2026-08-01";
@@ -85,8 +105,15 @@ export function saveInputFrom(s: FmSaveSummary, base: SaveInput): SaveInput {
     currentDate: s.gameDate ?? base.currentDate,
     reputation: reputationFor(club?.reputation ?? null),
     leaguePosition: us?.position ?? club?.lastLeaguePosition ?? base.leaguePosition,
-    leagueSize: s.table?.rows.length ?? base.leagueSize,
+    leagueSize: s.table?.rows.length ?? leagueSizeFromFixtures(s) ?? base.leagueSize,
   };
+}
+
+function leagueSizeFromFixtures(s: FmSaveSummary): number | null {
+  const league = leagueKey(s);
+  const dates = new Set(currentLeagueDates(s));
+  const opponents = new Set(s.fixtures.filter((f) => compKey(f.competitionId) === league && f.date && dates.has(f.date)).map((f) => (f.atHome ? f.away : f.home)));
+  return opponents.size ? opponents.size + 1 : null;
 }
 
 const ROUND_LABEL: Record<string, string> = {

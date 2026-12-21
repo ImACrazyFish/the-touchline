@@ -6,7 +6,7 @@ import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { EMPTY_SAVE, SaveForm } from "@/components/saves/save-form";
 import { Button } from "@/components/ui/button";
-import { Crest, colorsFor } from "@/components/ui/crest";
+import { Crest, colorsFor, shortFor } from "@/components/ui/crest";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Panel, PanelHeader, PageHeader } from "@/components/ui/panel";
 import { competitionsIn, saveInputFrom, type CompetitionNames } from "@/lib/fm-import/map";
@@ -51,7 +51,7 @@ export default function ImportSavePage() {
   const initial = useMemo<SaveInput | null>(() => {
     if (!summary) return null;
     const s = saveInputFrom(summary, EMPTY_SAVE);
-    return { ...s, clubColors: colorsFor(s.clubName) };
+    return { ...s, clubShort: shortFor(s.clubName), clubColors: colorsFor(s.clubName) };
   }, [summary]);
   const targetSave = saves.find((s) => s.id === target);
 
@@ -95,7 +95,7 @@ export default function ImportSavePage() {
             <p className="headline text-xl font-semibold">{stage ?? (summary ? "Pick another save" : "Drop your .fm save here")}</p>
             <p className="mt-1 text-sm text-fog">
               {stage
-                ? "The first read downloads the save reader (about 30 MB) and can take a minute. Big saves take a little longer."
+                ? "The first read downloads the save reader (about 30 MB). Reading a save takes a minute or two, longer for big ones."
                 : "Saves live in Documents › Sports Interactive › Football Manager 27 (or 26) › games."}
             </p>
           </div>
