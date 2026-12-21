@@ -12,7 +12,7 @@ const SHOWN = 5;
 
 /** The fan reactions under a story. Written the first time someone opens it, then kept with it. */
 export function ArticleReactions({ article }: { article: Article }) {
-  const { articleFanFeed, fanFeeds } = useTouchline();
+  const { articleFanFeed, fanFeeds, canEdit } = useTouchline();
   const [feed, setFeed] = useState<FanFeed | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,14 +24,14 @@ export function ArticleReactions({ article }: { article: Article }) {
   const shown = feed ?? saved;
 
   useEffect(() => {
-    if (saved || started.current === article.id) return;
+    if (saved || !canEdit || started.current === article.id) return;
     started.current = article.id;
     setBusy(true);
     articleFanFeed(article)
       .then(setFeed)
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
-  }, [article, saved, articleFanFeed]);
+  }, [article, saved, canEdit, articleFanFeed]);
 
   async function refresh() {
     setBusy(true);
@@ -56,7 +56,7 @@ export function ArticleReactions({ article }: { article: Article }) {
           <p className="kicker">Fan reactions</p>
           <h2 id="fan-reactions-heading" className="headline mt-1 flex items-center gap-2 text-2xl font-semibold text-chalk">What the terraces are saying {shown && <WriterBadge source={shown.source} />}</h2>
         </div>
-        {shown && (
+        {shown && canEdit && (
           <Button variant="ghost" icon={<RefreshCw className="size-4" />} loading={busy} onClick={refresh}>New reactions</Button>
         )}
       </div>
@@ -86,7 +86,7 @@ export function ArticleReactions({ article }: { article: Article }) {
               </button>
             )}
           </>
-        ) : null}
+        ) : canEdit ? null : <p className="p-5 text-sm text-fog">No reactions yet. They are written when the owner of this career opens the story.</p>}
       </div>
       <p className="mt-2 text-xs text-mist">Simulated reactions. Every account and post is fictional.</p>
     </section>

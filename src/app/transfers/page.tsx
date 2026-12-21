@@ -23,7 +23,7 @@ function nextType(next: TransferDetails["status"], t: TransferDetails, club?: st
 }
 
 export default function TransfersPage() {
-  const { events, articles, save } = useTouchline();
+  const { events, articles, save, canEdit } = useTouchline();
   const [studio, setStudio] = useState<{ open: boolean; preset?: ComposerPreset; key: number }>({ open: false, key: 0 });
 
   // Group transfer events by player into developing storylines
@@ -43,9 +43,9 @@ export default function TransfersPage() {
         kicker="Transfer Insider"
         title="Transfer Insider"
         description="From first whispers to the official announcement. Log each step of a deal and the story develops over several articles."
-        actions={!studio.open && <Button icon={<Repeat className="size-4" />} onClick={() => openStudio({ type: "transfer_rumour" })}>New transfer story</Button>}
+        actions={canEdit && !studio.open && <Button icon={<Repeat className="size-4" />} onClick={() => openStudio({ type: "transfer_rumour" })}>New transfer story</Button>}
       />
-      <StoryStudio key={studio.key} open={studio.open} preset={studio.preset} onClose={() => setStudio((s) => ({ ...s, open: false }))} allowed={TRANSFER_TYPES} angle="transfer" kicker="Transfer Insider" title="Transfer development" eventFilter={(e) => Boolean(e.transfer)} />
+      {canEdit && <StoryStudio key={studio.key} open={studio.open} preset={studio.preset} onClose={() => setStudio((s) => ({ ...s, open: false }))} allowed={TRANSFER_TYPES} angle="transfer" kicker="Transfer Insider" title="Transfer development" eventFilter={(e) => Boolean(e.transfer)} />}
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Panel className="h-fit">
@@ -71,7 +71,7 @@ export default function TransfersPage() {
                         </li>
                       ))}
                     </ol>
-                    {next && (
+                    {canEdit && next && (
                       <Button variant="secondary" className="mt-3 !h-8 text-xs" onClick={() => openStudio({ type: nextType(next, last, save?.clubName), transfer: { ...last, status: next } })}>
                         Next development: {next}
                       </Button>

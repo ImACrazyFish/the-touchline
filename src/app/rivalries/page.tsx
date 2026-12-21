@@ -17,7 +17,7 @@ const HEAT_COLOR: Record<Heat, string> = {
 const MOMENT_ICON: Record<RivalMoment["kind"], typeof Flame> = { meeting: Swords, transfer: Repeat, press: Mic, story: Newspaper };
 
 export default function RivalriesPage() {
-  const { save, events, fixtures, articles, updateSave, writeRivalryFeature } = useTouchline();
+  const { save, events, fixtures, articles, updateSave, writeRivalryFeature, canEdit } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const [adding, setAdding] = useState("");
@@ -66,7 +66,7 @@ export default function RivalriesPage() {
         description="Every derby, transfer between the clubs and word in the press room is remembered. The heat gauge shows how intense each rivalry is right now, and journalists use it when they write."
       />
 
-      <Panel className="p-5">
+      {canEdit && <Panel className="p-5">
         <form
           className="flex flex-col gap-3 md:flex-row md:items-center"
           onSubmit={async (e) => {
@@ -91,10 +91,10 @@ export default function RivalriesPage() {
             ))}
           </p>
         )}
-      </Panel>
+      </Panel>}
 
       {reports.length === 0 ? (
-        <Panel><EmptyState icon={<Flame className="size-5" />} title="No rivals yet" body="Add a rival above. If you import an FM save, its rivals come across automatically." /></Panel>
+        <Panel><EmptyState icon={<Flame className="size-5" />} title="No rivals yet" body={!canEdit ? "This career has no rivals on record." : "Add a rival above. If you import an FM save, its rivals come across automatically."} /></Panel>
       ) : (
         <div className="space-y-6">
           {reports.map((r) => (
@@ -105,7 +105,7 @@ export default function RivalriesPage() {
               features={articles.filter((a) => a.tags.includes("Rivalry") && a.tags.includes(r.rival))}
               stories={articles.filter((a) => !a.tags.includes("Rivalry") && (a.tags.includes(r.rival) || a.headline.includes(r.rival))).slice(0, 3)}
               busy={busy === r.rival}
-              onFeature={() => feature(r.rival)}
+              onFeature={canEdit ? () => feature(r.rival) : undefined}
               onRemove={() => setRivals(save.rivals.filter((x) => x !== r.rival), `${r.rival} removed from your rivals.`)}
             />
           ))}
@@ -121,7 +121,7 @@ function RivalryCard({ r, next, features, stories, busy, onFeature, onRemove }: 
   features: { id: string; headline: string; publishedAt: string }[];
   stories: { id: string; headline: string }[];
   busy: boolean;
-  onFeature: () => void;
+  onFeature?: () => void;
   onRemove: () => void;
 }) {
   const { save, events } = useTouchline();
@@ -142,10 +142,10 @@ function RivalryCard({ r, next, features, stories, busy, onFeature, onRemove }: 
             {r.fmLevel && <p className="text-xs text-mist">Rivalry level {r.fmLevel} in FM</p>}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        {onFeature && <div className="flex items-center gap-2">
           <Button variant="secondary" loading={busy} onClick={onFeature} icon={<PenLine className="size-4" />}>Write rivalry feature</Button>
           <button onClick={onRemove} className="grid size-9 place-items-center text-mist hover:text-loss" aria-label={`Stop tracking ${r.rival}`} title="Stop tracking"><X className="size-4" /></button>
-        </div>
+        </div>}
       </div>
 
       <div className="grid lg:grid-cols-[1.1fr_1fr]">

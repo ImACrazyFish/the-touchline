@@ -66,13 +66,13 @@ export function Hero() {
 }
 
 export function LatestNews() {
-  const { articles: all } = useTouchline();
+  const { articles: all, canEdit } = useTouchline();
   const [lead, ...rest] = all.filter((a) => !isChapterArticle(a));
   return (
     <Panel>
       <PanelHeader kicker="Newsroom" title="Latest stories" href="/newsroom" />
       {!lead ? (
-        <EmptyState icon={<Newspaper className="size-5" />} title="No stories yet" body="Log an event and the newsroom will file its first story." action={<ButtonLink href="/newsroom">Open the newsroom</ButtonLink>} />
+        <EmptyState icon={<Newspaper className="size-5" />} title="No stories yet" body="Log an event and the newsroom will file its first story." action={canEdit && <ButtonLink href="/newsroom">Open the newsroom</ButtonLink>} />
       ) : (
         <div className="grid md:grid-cols-5">
           <Link href={`/newsroom/${lead.id}`} className="group relative block min-h-72 overflow-hidden border-line md:col-span-3 md:border-r">
@@ -104,14 +104,14 @@ export function LatestNews() {
 }
 
 export function RecentResults() {
-  const { save, events } = useTouchline();
+  const { save, events, canEdit } = useTouchline();
   const results = events.filter((e) => e.type === "match_result").slice(0, 6);
   if (!save) return null;
   return (
     <Panel>
       <PanelHeader kicker="Results" title="Recent matches" href="/match-reports" />
       {results.length === 0 ? (
-        <EmptyState icon={<Trophy className="size-5" />} title="No results logged" body="Add a match result and it flows into reports, news and your documentary." action={<ButtonLink href="/match-reports" variant="secondary">Log a result</ButtonLink>} />
+        <EmptyState icon={<Trophy className="size-5" />} title="No results logged" body="Add a match result and it flows into reports, news and your documentary." action={canEdit && <ButtonLink href="/match-reports" variant="secondary">Log a result</ButtonLink>} />
       ) : (
         <ul className="divide-y divide-line">
           {results.map((e) => {
@@ -206,7 +206,7 @@ export function LeagueSnapshot() {
 }
 
 export function TransferRumours() {
-  const { events, articles } = useTouchline();
+  const { events, articles, canEdit } = useTouchline();
   const items = useMemo(() => {
     const evs = events.filter((e) => e.transfer && e.transfer.status !== "Completed").slice(0, 3);
     const news = articles.filter((a) => a.category === "Transfer News").slice(0, 3);
@@ -216,7 +216,7 @@ export function TransferRumours() {
     <Panel>
       <PanelHeader kicker="Transfer Insider" title="Latest rumours" href="/transfers" />
       {items.evs.length === 0 && items.news.length === 0 ? (
-        <EmptyState icon={<Repeat className="size-5" />} title="The rumour mill is quiet" body="Log transfer interest or a bid to set the wheels in motion." action={<ButtonLink href="/transfers" variant="secondary">Add a transfer story</ButtonLink>} />
+        <EmptyState icon={<Repeat className="size-5" />} title="The rumour mill is quiet" body="Log transfer interest or a bid to set the wheels in motion." action={canEdit && <ButtonLink href="/transfers" variant="secondary">Add a transfer story</ButtonLink>} />
       ) : (
         <ul className="divide-y divide-line">
           {items.evs.map((e) => (

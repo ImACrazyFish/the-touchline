@@ -1,6 +1,13 @@
+import type { NameBook } from "../fm-import/names";
 import type { Article, ArticleDraft, FanFeed, Fixture, PressConference, Save, SaveEvent, SaveEventInput, SaveInput } from "../types";
 
 export type StoreMode = "demo" | "supabase";
+
+/** What an account remembers besides its saves. */
+export interface AccountPrefs {
+  activeSaveId?: string | null;
+  fmNames?: NameBook | null;
+}
 
 export interface NewArticle extends ArticleDraft {
   eventId?: string;
@@ -11,6 +18,11 @@ export interface NewArticle extends ArticleDraft {
 /** One interface, two backends: browser storage (demo) and Supabase (with RLS). */
 export interface DataStore {
   mode: StoreMode;
+  /** Kept with the account, so another browser picks up where this one left off. Demo mode has none. */
+  loadPrefs(): Promise<AccountPrefs>;
+  savePrefs(patch: AccountPrefs): Promise<void>;
+
+  /** Your own saves, and the ones shared with you through a league (`shared`). */
   listSaves(): Promise<Save[]>;
   createSave(input: SaveInput): Promise<Save>;
   updateSave(id: string, patch: Partial<SaveInput>): Promise<Save>;

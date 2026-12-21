@@ -39,6 +39,8 @@ export interface Save {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+  leagueId?: string; // shared with the members of this league (accounts only)
+  shared?: boolean; // someone else's save, shared with you: read only
 }
 
 /** A player in the squad at the last .fm import, with the game's own totals for the season. */
@@ -52,7 +54,7 @@ export interface SquadPlayer {
   season?: { apps: number; goals: number; assists: number; rating: number | null; potm: number };
 }
 
-export type SaveInput = Omit<Save, "id" | "createdAt" | "updatedAt">;
+export type SaveInput = Omit<Save, "id" | "createdAt" | "updatedAt" | "leagueId" | "shared">;
 
 // ---- Events -----------------------------------------------------------------
 

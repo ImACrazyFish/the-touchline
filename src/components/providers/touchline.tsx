@@ -7,9 +7,13 @@ import { writeDemoArticle } from "@/lib/ai/demo-writer";
 import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
+import { mergeNameBook, readNameBook } from "@/lib/fm-import/names";
+import { sameCareer } from "@/lib/league-hub";
+import { shareSave } from "@/lib/league-share";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
+import { moveBrowserSaves } from "@/lib/store/move-browser-saves";
 import { supabaseStore } from "@/lib/store/supabase-store";
-import type { DataStore, NewArticle } from "@/lib/store/types";
+import type { AccountPrefs, DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
 import { buildImportPlan, squadFrom, type CompetitionNames } from "@/lib/fm-import/map";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
@@ -27,12 +31,26 @@ interface Status { ai: boolean; database: boolean; provider?: "gemini" | "openai
 /** Gemini's free tier allows about 15 requests a minute: keep AI calls at least this far apart. */
 const GEMINI_GAP_MS = 4_500;
 
+const READ_ONLY = "This career is shared with you to read. Only the person who imported it can change it.";
+
+/** Everything that writes goes through here: there is a save, and it is yours. (The database checks too.) */
+function assertOwn(save: Save | null): asserts save is Save {
+  if (!save) throw new Error("No active save.");
+  if (save.shared) throw new Error(READ_ONLY);
+}
+
 interface TouchlineState {
   ready: boolean;
   mode: DataStore["mode"];
   status: Status;
   session: Session | null;
   needsAuth: boolean;
+  /** Set while this browser's saves are being moved to the account that just signed in. */
+  moving: string | null;
+  /** False for a career someone shared with you: read along, but nothing to write, sync or edit. */
+  canEdit: boolean;
+  /** Load the list of saves again, after joining, sharing or leaving a league. */
+  refreshSaves(): Promise<void>;
   saves: Save[];
   save: Save | null;
   events: SaveEvent[];
@@ -94,6 +112,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>({ ai: false, database: supabaseConfigured });
   const [session, setSession] = useState<Session | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabaseConfigured);
+  const [moving, setMoving] = useState<string | null>(null);
   const [saves, setSaves] = useState<Save[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [events, setEvents] = useState<SaveEvent[]>([]);
@@ -118,13 +137,16 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const userId = session?.user.id ?? null;
   const needsAuth = supabaseConfigured && authChecked && !session;
 
   const loadSaves = useCallback(async () => {
-    const list = await store.listSaves();
+    // Preferences are a nicety: without them the saves still load.
+    const [list, prefs] = await Promise.all([store.listSaves(), store.loadPrefs().catch(() => ({}) as AccountPrefs)]);
     setSaves(list);
+    mergeNameBook(prefs.fmNames);
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_KEY) : null;
-    const next = list.find((s) => s.id === stored)?.id ?? list[0]?.id ?? null;
+    const next = (list.find((s) => s.id === stored) ?? list.find((s) => s.id === prefs.activeSaveId) ?? list[0])?.id ?? null;
     setActiveId(next);
     return next;
   }, [store]);
@@ -138,32 +160,54 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     setFeeds(fd.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
   }, [store]);
 
+  // Load everything once we know who is looking, and again when someone else signs in.
   useEffect(() => {
-    if (!authChecked || needsAuth) return;
+    if (!authChecked || (supabaseConfigured && !userId)) return;
     let cancelled = false;
     (async () => {
       try {
+        if (userId) {
+          const { moved, failed } = await moveBrowserSaves(userId, (t) => { if (!cancelled) setMoving(t); });
+          const active = moved.find((m) => m.from === window.localStorage.getItem(ACTIVE_KEY));
+          if (active) window.localStorage.setItem(ACTIVE_KEY, active.to);
+          if (moved.length) {
+            await store.savePrefs({ fmNames: readNameBook(), ...(active ? { activeSaveId: active.to } : {}) }).catch(() => undefined);
+            toast("success", `${moved.length} ${moved.length === 1 ? "career is" : "careers are"} now in your account, with every story.`);
+          }
+          if (failed.length) toast("error", `Couldn't move ${failed.map((f) => f.name).join(" and ")} to your account yet. It's still safe in this browser; reload to try again. (${failed[0].reason})`);
+        }
+        if (cancelled) return;
         const id = await loadSaves();
         if (!cancelled) await loadSaveData(id);
       } catch (err) {
         toast("error", `Couldn't load your saves: ${(err as Error).message}`);
       } finally {
-        if (!cancelled) setReady(true);
+        if (!cancelled) { setMoving(null); setReady(true); }
       }
     })();
     return () => { cancelled = true; };
-  }, [authChecked, needsAuth, loadSaves, loadSaveData, toast]);
+  }, [authChecked, userId, store, loadSaves, loadSaveData, toast]);
 
   const save = saves.find((s) => s.id === activeId) ?? null;
   const sortedEvents = useMemo(() => [...events].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [events]);
   const sortedArticles = useMemo(() => [...articles].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.createdAt.localeCompare(a.createdAt)), [articles]);
   const table = useMemo(() => (save ? buildTable(save, events) : []), [save, events]);
 
-  const selectSave = useCallback((id: string) => {
+  const refreshSaves = useCallback(async () => {
+    await loadSaveData(await loadSaves());
+  }, [loadSaves, loadSaveData]);
+
+  /** Remember the active save here and with the account, so another device opens on it too. */
+  const rememberActive = useCallback((id: string) => {
     window.localStorage.setItem(ACTIVE_KEY, id);
+    void store.savePrefs({ activeSaveId: id }).catch(() => undefined);
+  }, [store]);
+
+  const selectSave = useCallback((id: string) => {
+    rememberActive(id);
     setActiveId(id);
     return loadSaveData(id).catch((err) => toast("error", (err as Error).message));
-  }, [loadSaveData, toast]);
+  }, [rememberActive, loadSaveData, toast]);
 
   const peekSave = useCallback(async (id: string) => {
     const [e, a] = await Promise.all([store.listEvents(id), store.listArticles(id)]);
@@ -181,7 +225,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (session) headers.Authorization = `Bearer ${session.access_token}`;
+    if (supabaseConfigured) {
+      // Ask each time: a long sync can outlive the token it started with.
+      const { data } = await getSupabase().auth.getSession();
+      if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
+    }
     const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
@@ -192,7 +240,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       toast("error", `AI writing unavailable, so the built-in writer was used. ${w.message}`);
     }
     return data as T;
-  }, [session, status.provider, toast]);
+  }, [status.provider, toast]);
 
   /** Written documentary chapters dated up to `date`, oldest first: the save's long-term memory. */
   const chaptersBefore = (target: Save, history: SaveEvent[], arts: Article[], date: string) =>
@@ -320,6 +368,9 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     status,
     session,
     needsAuth,
+    moving,
+    canEdit: Boolean(save && !save.shared),
+    refreshSaves,
     saves,
     save,
     events: sortedEvents,
@@ -329,7 +380,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     fanFeeds,
     unsettledFinals: save ? unsettledFinals(save, events) : [],
     async settleShootout(eventId, won) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const ev = events.find((e) => e.id === eventId);
       const m = ev?.match;
       if (!ev || !m) throw new Error("That match is no longer in the save.");
@@ -360,7 +411,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       setArticles((x) => [a, ...x]);
     },
     async writeFormAnalysis(months) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const period = buildPeriodReport(save, events, months);
       // The analysis has no event of its own: a stand-in carries the date and title.
       const event: SaveEvent = {
@@ -377,7 +428,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     },
     peekSave,
     async writePlayerFeature(name) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const p = buildPlayerProfile(save, events, articles, name);
       if (!p) throw new Error(`${name} isn't in this save.`);
       // Like the form analysis, a feature has no event of its own: a stand-in carries the date and title.
@@ -398,6 +449,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       // Feeds link to events (a database reference), so a story without one is matched on its headline.
       const existing = fanFeeds.find((f) => (article.eventId ? f.eventId === article.eventId : !f.eventId && f.topic === article.headline));
       if (existing && !opts?.fresh) return existing;
+      assertOwn(save);
       // A story with no event behind it: the fans react to the story itself.
       const topic: SaveEvent = events.find((e) => e.id === article.eventId) ?? {
         id: article.id, saveId: save.id, type: "milestone", title: article.headline, description: article.subheadline,
@@ -428,8 +480,10 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       const plan = buildImportPlan(summary, input, names);
       const importedFrom = { game: summary.game, build: summary.build, importedAt: new Date().toISOString(), ...(summary.clubUid != null ? { clubUid: summary.clubUid } : {}), ...(summary.club?.managerName ? { managerName: summary.club.managerName } : {}), ...(summary.club?.tactic ? { tactic: summary.club.tactic } : {}),
         ...(summary.humans?.length ? { humans: summary.humans.map((h) => ({ clubUid: h.clubUid, clubName: h.clubName, managerName: h.managerName })) } : {}), ...(summary.squad.length ? { squad: squadFrom(summary) } : {}) };
+      if (saves.find((s) => s.id === intoSaveId)?.shared) throw new Error(READ_ONLY);
       let target: Save;
       let fresh = plan.events;
+      void store.savePrefs({ fmNames: readNameBook() }).catch(() => undefined);
       onProgress?.("Saving your career");
       if (intoSaveId) {
         target = await store.updateSave(intoSaveId, {
@@ -443,6 +497,12 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
       } else {
         target = await store.createSave({ ...input, leagueTable: plan.table, competitions: plan.competitions, importedFrom });
+        // Another manager from a career you already share joins that league.
+        const leagueId = saves.find((s) => !s.shared && s.leagueId && sameCareer(s, target))?.leagueId;
+        if (leagueId) {
+          await shareSave(target.id, leagueId);
+          target = { ...target, leagueId };
+        }
         setSaves((x) => [target, ...x]);
       }
       const created = await store.addEvents(target.id, fresh);
@@ -462,14 +522,14 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         }
       }
       if (!background) {
-        window.localStorage.setItem(ACTIVE_KEY, target.id);
+        rememberActive(target.id);
         setActiveId(target.id);
         await loadSaveData(target.id);
       }
       return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
     },
     async writeChapter(plan, variant = 0) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const history = await store.listEvents(save.id);
       const arts = await store.listArticles(save.id);
       // A rewrite replaces the earlier version, so each chapter has one telling.
@@ -491,7 +551,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return a;
     },
     async writeRivalryFeature(rival) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const report = rivalryReport(save, events, rival);
       const facts = rivalryFacts(save, report);
       const context = contextFor({ date: save.currentDate, players: [], clubs: [rival] });
@@ -508,18 +568,19 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return a;
     },
     async writeYearReview(year, onProgress) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const history = await store.listEvents(save.id);
       const { event } = await produceYearReview(save, history, year, onProgress);
       await loadSaveData(save.id);
       return event;
     },
     async updateSave(patch) {
-      if (!save) return;
+      assertOwn(save);
       const s = await store.updateSave(save.id, patch);
       setSaves((x) => x.map((y) => (y.id === s.id ? s : y)));
     },
     async deleteSave(id) {
+      if (saves.find((s) => s.id === id)?.shared) throw new Error(READ_ONLY);
       await store.deleteSave(id);
       const rest = saves.filter((s) => s.id !== id);
       setSaves(rest);
@@ -530,27 +591,29 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       }
     },
     async addEvent(input) {
-      if (!save) throw new Error("Create or select a save first.");
+      assertOwn(save);
       const ev = await store.addEvent(save.id, input);
       setEvents((x) => [ev, ...x]);
       return ev;
     },
     async deleteEvent(id) {
+      assertOwn(save);
       await store.deleteEvent(id);
       setEvents((x) => x.filter((e) => e.id !== id));
     },
     async generateDraft(event, opts) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       return aiPost("/api/articles/generate", { save, event, context: contextFor(event), angle: opts?.angle, variant: opts?.variant ?? 0 });
     },
     async publishArticle(draft, meta) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const input: NewArticle = { ...draft, eventId: meta.event?.id, publishedAt: meta.event?.date ?? save.currentDate, source: meta.source };
       const a = await store.addArticle(save.id, input);
       setArticles((x) => [a, ...x]);
       return a;
     },
     async updateArticle(id, patch) {
+      assertOwn(save);
       const a = await store.updateArticle(id, patch);
       setArticles((x) => x.map((y) => (y.id === id ? a : y)));
     },
@@ -559,7 +622,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return Boolean(ev && REWRITABLE.has(ev.type) && !(ev.type === "milestone" && !ev.externalKey?.startsWith("fm:snapshot")));
     },
     async rewriteWithAI(article) {
-      if (!save) throw new Error("No active save.");
+      assertOwn(save);
       const event = events.find((e) => e.id === article.eventId);
       if (!event) throw new Error("This story has no event to rewrite it from.");
       const earlier = events.filter((e) => e.id !== event.id && e.date <= event.date);
@@ -582,6 +645,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return true;
     },
     async deleteArticle(id) {
+      assertOwn(save);
       await store.deleteArticle(id);
       setArticles((x) => x.filter((a) => a.id !== id));
     },
@@ -592,7 +656,13 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       await loadSaveData(id);
     },
     async signOut() {
-      if (supabaseConfigured) await getSupabase().auth.signOut();
+      if (!supabaseConfigured) return;
+      // Only on this device, and leave nothing of this account on screen for the next one.
+      await getSupabase().auth.signOut({ scope: "local" });
+      setReady(false);
+      setSaves([]);
+      setActiveId(null);
+      await loadSaveData(null);
     },
   };
 

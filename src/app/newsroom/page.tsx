@@ -14,7 +14,7 @@ import { SyncWithFm } from "@/components/saves/fm-sync";
 const FILTERS = ["All", "Favourites", "AI-written", "Desk-written", "Breaking News", "Match Report", "Transfer News", "Analysis", "Injury Update", "Feature", "Opinion"];
 
 export default function NewsroomPage() {
-  const { articles: all, updateArticle } = useTouchline();
+  const { articles: all, updateArticle, canEdit } = useTouchline();
   const articles = useMemo(() => all.filter((a) => !isChapterArticle(a)), [all]);
   // Children only render client-side (after the save loads), so reading the URL here is safe.
   const [open, setOpen] = useState(() => typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("new")));
@@ -36,12 +36,12 @@ export default function NewsroomPage() {
         kicker="AI Newsroom"
         title="The newsroom"
         description="Sync with your FM save and the press writes up every new result, transfer and injury by itself. Every story draws on your save's history, so storylines carry on from week to week."
-        actions={!open && <div className="flex flex-wrap gap-2"><SyncWithFm /><FormAnalysis /><Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button></div>}
+        actions={canEdit && !open && <div className="flex flex-wrap gap-2"><SyncWithFm /><FormAnalysis /><Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => setOpen(true)}>New story</Button></div>}
       />
 
-      <ShootoutCheck />
+      {canEdit && <ShootoutCheck />}
 
-      <StoryStudio open={open} onClose={() => setOpen(false)} />
+      {canEdit && <StoryStudio open={open} onClose={() => setOpen(false)} />}
 
       <section>
         {articles.length > 0 && (
@@ -65,13 +65,13 @@ export default function NewsroomPage() {
             <EmptyState
               icon={<Newspaper className="size-5" />}
               title={articles.length ? "Nothing matches that filter" : "The archive is empty"}
-              body={articles.length ? "Try another category or search term." : "File your first story to start the archive."}
-              action={!articles.length ? <Button onClick={() => setOpen(true)}>New story</Button> : undefined}
+              body={articles.length ? "Try another category or search term." : canEdit ? "File your first story to start the archive." : "Nothing has been written for this career yet."}
+              action={canEdit && !articles.length ? <Button onClick={() => setOpen(true)}>New story</Button> : undefined}
             />
           </div>
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {shown.map((a) => <ArticleCard key={a.id} a={a} onFavourite={() => updateArticle(a.id, { favourite: !a.favourite })} />)}
+            {shown.map((a) => <ArticleCard key={a.id} a={a} onFavourite={canEdit ? () => updateArticle(a.id, { favourite: !a.favourite }) : undefined} />)}
           </div>
         )}
       </section>

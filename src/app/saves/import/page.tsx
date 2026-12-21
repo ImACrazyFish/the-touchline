@@ -58,7 +58,7 @@ export default function ImportSavePage() {
       if (!s.club) throw new Error("This save has no club under your management right now, so there is nothing to import. Load a save where you have a job.");
       setSummary(s);
       setNames(knownNames(s).competitions);
-      const match = saves.find((x) => !x.isDemo && x.clubName === s.club!.name);
+      const match = saves.find((x) => !x.isDemo && !x.shared && x.clubName === s.club!.name);
       setTarget(match?.id ?? "new");
     } catch (err) {
       setError((err as Error).message);
@@ -193,7 +193,7 @@ export default function ImportSavePage() {
               <Field label="Import into" className="min-w-72">
                 <Select value={target} onChange={(e) => setTarget(e.target.value)}>
                   <option value="new">A new save</option>
-                  {saves.filter((s) => !s.isDemo).map((s) => <option key={s.id} value={s.id}>Update {s.name}</option>)}
+                  {saves.filter((s) => !s.isDemo && !s.shared).map((s) => <option key={s.id} value={s.id}>Update {s.name}</option>)}
                 </Select>
               </Field>
               {targetSave && (

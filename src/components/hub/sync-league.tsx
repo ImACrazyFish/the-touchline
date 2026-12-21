@@ -19,7 +19,7 @@ export function SyncLeague({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const router = useRouter();
   const [progress, setProgress] = useState<string | null>(null);
-  if (!save?.importedFrom) return null;
+  if (!save?.importedFrom || save.shared) return null;
 
   async function sync(active: Save) {
     if (!canRememberFiles()) return router.push("/saves/import");
@@ -44,7 +44,7 @@ export function SyncLeague({ onDone }: { onDone: () => void }) {
           const summary = h.clubUid === first.clubUid ? first : await readFmSave(file, step, { uid: h.clubUid });
           if (!summary.club) throw new Error("no club");
           const known = h.clubUid === first.clubUid ? active
-            : saves.filter((s) => s.importedFrom?.clubUid === h.clubUid && sameCareer(active, s)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+            : saves.filter((s) => !s.shared && s.importedFrom?.clubUid === h.clubUid && sameCareer(active, s)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           const input = known ? syncInput(known, summary) : newSaveInput(summary, EMPTY_SAVE);
           const res = await importFmSave(summary, input, knownNames(summary).competitions, { intoSaveId: known?.id, background: true, onProgress: step });
           if (!known) added++; else updated++;

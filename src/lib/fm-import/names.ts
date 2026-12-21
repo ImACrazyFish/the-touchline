@@ -10,7 +10,7 @@ import { nationName } from "./fm-nations";
 
 const KEY = "touchline:fm-names";
 
-interface NameBook {
+export interface NameBook {
   nations: Record<string, string>; // nation database id -> name
   competitions: Record<string, string>; // competition database id -> name
 }
@@ -21,6 +21,17 @@ function load(): NameBook {
     if (raw) return { nations: {}, competitions: {}, ...JSON.parse(raw) };
   } catch { /* ignore */ }
   return { nations: {}, competitions: {} };
+}
+
+/** The name book of this browser, to keep with the account. */
+export const readNameBook = load;
+
+/** Take over names the account knows. What was typed in this browser wins. */
+export function mergeNameBook(other: Partial<NameBook> | null | undefined) {
+  if (!other) return;
+  const mine = load();
+  const book: NameBook = { nations: { ...other.nations, ...mine.nations }, competitions: { ...other.competitions, ...mine.competitions } };
+  try { window.localStorage.setItem(KEY, JSON.stringify(book)); } catch { /* storage full or blocked */ }
 }
 
 const dbId = (s: FmSaveSummary, competitionKey: string | null) =>

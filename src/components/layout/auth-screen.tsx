@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useToast } from "@/components/providers/toast";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,8 @@ import { Logo } from "./logo";
 
 export function AuthScreen() {
   const toast = useToast();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const invited = usePathname().startsWith("/join/");
+  const [mode, setMode] = useState<"signin" | "signup">(invited ? "signup" : "signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,12 +20,17 @@ export function AuthScreen() {
     e.preventDefault();
     setBusy(true);
     const sb = getSupabase();
+    // Comes back to this page after confirming, so an invite link isn't lost.
+    const signUp = async () => {
+      const res = await sb.auth.signUp({ email, password, options: { emailRedirectTo: window.location.href } });
+      if (!res.error) toast("success", res.data.session ? "Welcome to the press box." : "Account created. Click the link in the email we sent you, then sign in.");
+      return res;
+    };
     const { error } = mode === "signin"
       ? await sb.auth.signInWithPassword({ email, password })
-      : await sb.auth.signUp({ email, password });
+      : await signUp();
     setBusy(false);
     if (error) toast("error", error.message);
-    else if (mode === "signup") toast("success", "Account created. Check your inbox if email confirmation is switched on.");
   }
 
   return (
@@ -41,7 +48,7 @@ export function AuthScreen() {
           <Logo />
           <div>
             <h2 className="headline text-2xl font-semibold">{mode === "signin" ? "Sign in to the press box" : "Create your press pass"}</h2>
-            <p className="mt-1 text-sm text-fog">Your saves and stories are private to your account.</p>
+            <p className="mt-1 text-sm text-fog">{invited ? "Someone invited you to their Football Manager league. You need a free account to read along." : "Your saves and stories are private to your account, unless you share a league."}</p>
           </div>
           <Field label="Email"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
           <Field label="Password"><Input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} /></Field>

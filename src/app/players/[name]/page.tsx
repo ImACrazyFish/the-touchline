@@ -20,7 +20,7 @@ function decode(s: string) {
 
 export default function PlayerPage({ params }: { params: Promise<{ name: string }> }) {
   const name = decode(use(params).name);
-  const { save, events, articles, writePlayerFeature } = useTouchline();
+  const { save, events, articles, writePlayerFeature, canEdit } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -66,7 +66,7 @@ export default function PlayerPage({ params }: { params: Promise<{ name: string 
               {facts.join(" · ")}
             </p>
           </div>
-          <Button loading={busy} icon={<PenLine className="size-4" />} onClick={write}>Write his feature</Button>
+          {canEdit && <Button loading={busy} icon={<PenLine className="size-4" />} onClick={write}>Write his feature</Button>}
         </div>
         <dl className="mt-8 grid grid-cols-2 gap-y-4 border-t border-line-strong/60 pt-4 sm:grid-cols-5">
           {tiles.map((t) => (
@@ -116,7 +116,7 @@ export default function PlayerPage({ params }: { params: Promise<{ name: string 
 
       <section>
         <h2 className="headline mb-4 mt-4 text-2xl font-semibold text-chalk">In the news <span className="text-fog">({p.articles.length})</span></h2>
-        {p.articles.length === 0 ? <p className="text-sm text-fog">No story mentions him yet. The press will get to him, or write his feature yourself.</p> : (
+        {p.articles.length === 0 ? <p className="text-sm text-fog">No story mentions him yet.{canEdit && " The press will get to him, or write his feature yourself."}</p> : (
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{p.articles.map((a) => <ArticleCard key={a.id} a={a} showImage={false} />)}</div>
         )}
       </section>
