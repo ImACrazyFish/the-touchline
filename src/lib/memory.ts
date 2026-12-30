@@ -1,6 +1,7 @@
 import { rivalryStoryline } from "./rivalry";
+import { recentText, storyThreads } from "./ai/story-craft";
 import { describeNext, eventInsights, nextMatch, type Fact, type UpcomingMatch } from "./stats-desk";
-import type { Save, SaveEvent } from "./types";
+import type { Article, Save, SaveEvent } from "./types";
 
 // The "memory" of a save: picks the earlier events that matter for a new story,
 // and detects storylines (form, streaks, derby results, unresolved player issues).
@@ -17,6 +18,10 @@ export interface StoryContext {
   facts?: Fact[];
   /** The next match after this event, e.g. "a trip to Ajax in the Eredivisie on Saturday 14 December". */
   next?: string | null;
+  /** What earlier stories invented (quotes, scenes), so new ones can continue it. */
+  threads?: string[];
+  /** The text of the latest stories, for the built-in writer: lines it should not repeat. */
+  recent?: string;
 }
 
 export interface ContextExtras {
@@ -26,6 +31,8 @@ export interface ContextExtras {
   later?: SaveEvent[];
   /** Written documentary chapters, oldest first: the long-term memory of the save. */
   chapters?: { label: string; title: string; logline: string }[];
+  /** Stories already published, to pick up quotes and threads from. */
+  articles?: Article[];
 }
 
 function resultFor(save: Save, e: SaveEvent): "W" | "D" | "L" | null {
@@ -141,7 +148,8 @@ export function buildStoryContext(save: Save, rawHistory: SaveEvent[], incoming:
   const facts = full ? eventInsights(save, history, { ...full, players: full.players ?? [], clubs: full.clubs ?? [], createdAt: full.createdAt ?? "" }) : [];
   const insights = facts.map((f) => f.text);
   const next = incoming.date ? describeNext(nextMatch(save, incoming.date, extras.later ?? [], extras.upcoming ?? [])) : null;
-  return { form, streak, storylines, relevantEvents: relevantEvents(save, history, incoming), insights, facts, next };
+  const threads = storyThreads(save, extras.articles ?? [], incoming);
+  return { form, streak, storylines, relevantEvents: relevantEvents(save, history, incoming), insights, facts, next, threads, recent: recentText(extras.articles ?? [], incoming.date) };
 }
 
 export function ordinal(n: number) {

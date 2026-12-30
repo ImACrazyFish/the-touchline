@@ -1,4 +1,6 @@
 import { historyBrief, saveBrief } from "../ai/prompt";
+import { colourFor, derbyLine, seasonVoice, seasonQuote, seasonScene, type Mood } from "../ai/colour";
+import { INVENTION, chooser, hash } from "../ai/story-craft";
 import type { StoryContext } from "../memory";
 import type { RivalryReport } from "../rivalry";
 import type { ArticleDraft, Save, SaveEvent } from "../types";
@@ -10,21 +12,23 @@ export type DocWriteRequest =
   | { kind: "chapter"; save: Save; chapter: ChapterPlan; facts: string[]; previous: { label: string; title: string; logline: string }[]; context: StoryContext; variant?: number }
   | { kind: "rivalry"; save: Save; report: RivalryReport; facts: string[]; context: StoryContext; variant?: number };
 
-const RULES = `Hard rules:
-- Every result, score, scorer, fee, date, player and club comes from the brief. Never invent a match, a goal, a quote or a player.
-- Only quote words that appear in the brief (manager comments, press conference answers). Otherwise describe, don't quote.
-- Do not mention Football Manager, video games or that this is fictional. British English.
+const RULES = `${INVENTION}
+
+Hard rules:
+- Every result, score, scorer, fee, date, player and club comes from the brief. Words quoted in the brief are used as they are.
+- If EARLIER STORIES are listed, bring back the quotes and threads that belong here.
+- At most five numbers besides scores. Do not mention Football Manager, video games or that this is fictional. British English. For the manager use the surname, not "he" or "she".
 - Paragraphs separated by a blank line.`;
 
 export const CHAPTER_SYSTEM = `You write THE TOUCHLINE's Career Documentary: a cinematic, long-form football documentary about one manager's career, told chapter by chapter like a prestige sports series.
-Write ONE chapter. Voice: documentary narration. Open on a scene (a moment from the turning points), then tell the chapter's arc: where the club stood, what changed, the turning points, who stood out, and how it ended. Build tension and end each chapter on a line that leads into what comes next.
+Write ONE chapter. Voice: documentary narration, cut with short interview lines from the people who were there. Open on a scene (a moment from the turning points), then tell the chapter's arc: where the club stood, what changed, the turning points, who stood out, and how it ended. Build tension and end each chapter on a line that leads into what comes next.
 Continuity matters: if earlier chapters are listed, pick up their threads (unresolved storylines, players, rivalries) and refer back to them naturally.
 "headline" is the chapter's episode title (evocative, 2 to 6 words, no season label). "subheadline" is a one-sentence logline. 450 to 750 words.
 ${RULES}
 Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": "The Touchline Films", "category": "Feature", "tags": string[]}`;
 
 export const RIVALRY_SYSTEM = `You write THE TOUCHLINE's rivalry features: a long read on the rivalry between the user's club and one rival, as it has played out in this save.
-Cover the history in this save (every meeting is in the brief), the swings of momentum, the players who decided it, any transfers between the clubs and words in the press room, and how hot it is right now. End with what the next meeting means.
+Cover the history in this save (every meeting is in the brief), the swings of momentum, the players who decided it, any transfers between the clubs and how hot it is right now. Give the rivalry its folklore: the grudges, the incident both sides remember differently, a voice from each camp. End with what the next meeting means.
 "headline" is punchy, "subheadline" is a one-sentence standfirst. 400 to 650 words. Category "Feature".
 ${RULES}
 Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": string, "category": "Feature", "tags": string[]}`;
@@ -103,6 +107,11 @@ export function writeDemoChapter(r: Extract<DocWriteRequest, { kind: "chapter" }
     paras.push(`Before a ball was kicked, the shape of the story was already forming.`);
   }
 
+  // Behind the scenes
+  const colour = colourFor(save, chooser(hash(c.key) + (r.variant ?? 0) * 7919, r.context.recent));
+  const mood: Mood = !rec.played ? "mixed" : winRate >= 0.55 ? "good" : winRate >= 0.3 ? "mixed" : "bad";
+  if (rec.played) paras.push(seasonScene(colour, mood));
+
   // Turning points
   const beats = tp.filter((e) => e !== opening).slice(0, 4).map((e) => {
     if (e.match) {
@@ -121,6 +130,8 @@ export function writeDemoChapter(r: Extract<DocWriteRequest, { kind: "chapter" }
 
   const quote = c.events.find((e) => e.match?.managerComments)?.match?.managerComments;
   if (quote) paras.push(`"${quote.replace(/[.!?]$/, "")}," ${surname} said at the time. It summed up the mood.`);
+  else if (rec.played) paras.push(seasonQuote(colour, mood));
+  paras.push(seasonVoice(colour, mood));
 
   paras.push(c.complete
     ? pick([`And so the chapter closed. What came next would test everything ${club} had built.`, `The page turned. The hardest part, as ever, was still to come.`])
@@ -154,6 +165,12 @@ export function writeDemoRivalry(r: Extract<DocWriteRequest, { kind: "rivalry" }
   if (x.biggestWin) paras.push(`The high point: a ${x.biggestWin.us}-${x.biggestWin.them} win in ${monthName(x.biggestWin.date)} that supporters will be retelling for years.`);
   if (x.heaviestDefeat) paras.push(`The low point: a ${x.heaviestDefeat.them}-${x.heaviestDefeat.us} defeat in ${monthName(x.heaviestDefeat.date)}.`);
   if (x.run) paras.push(`${club} have ${x.run}. ${pick(["Streaks in derbies end, though. Usually when you least expect it.", "That kind of run becomes part of the fixture's folklore."])}`);
+  const colour = colourFor(save, chooser(hash(x.rival) + (r.variant ?? 0) * 7919, r.context.recent));
+  if (last) paras.push(derbyLine(colour, x.rival, last.outcome === "W" ? "good" : last.outcome === "L" ? "bad" : "mixed"));
+  paras.push(colour.pick([
+    `Every rivalry has its founding story, and this one has two. In the ${club} version there was a handshake refused in the tunnel. In the ${x.rival} version there was no handshake offered. The two men involved, it is said, still cross the road to avoid each other.`,
+    `There is a wall near ${club}'s ground that gets painted in the week before this fixture and painted over in the week after. Nobody has ever been caught. Everybody knows who it is.`,
+  ]), `"I've told the new players: you can have a bad day against anybody else," said ${colour.mgr}. "Not them."`);
   if (x.transfers.length) paras.push(`The rivalry has spilled into the transfer market too: ${x.transfers.map((t) => t.title.replace(/\.$/, "")).join("; ")}.`);
   paras.push(pick([`Whatever happens next, the next meeting will not be just another fixture.`, `Circle the date. The next chapter of this rivalry is coming.`]));
 

@@ -14,7 +14,7 @@ const Body = z.object({
   save: z.object({ clubName: z.string(), managerName: z.string(), league: z.string() }).passthrough(),
   event: z.object({ id: z.string(), type: z.string(), title: z.string(), date: z.string() }).passthrough(),
   context: z.object({ storylines: z.array(z.string()), relevantEvents: z.array(z.any()), form: z.string(), streak: z.string().nullable(),
-    insights: z.array(z.string()).optional(), facts: z.array(z.object({ kind: z.string(), text: z.string(), n: z.number().optional(), player: z.string().optional() })).optional(), next: z.string().nullable().optional() }),
+    insights: z.array(z.string()).optional(), facts: z.array(z.object({ kind: z.string(), text: z.string(), n: z.number().optional(), player: z.string().optional() })).optional(), next: z.string().nullable().optional(), threads: z.array(z.string().max(1000)).max(8).optional(), recent: z.string().max(80_000).optional() }),
   angle: z.enum(["news", "match_report", "transfer", "analysis", "opinion"]).optional(),
   variant: z.number().int().min(0).max(20).optional(),
   special: z.object({ kind: z.enum(["big_win", "upset", "title", "relegation", "cup_win"]), note: z.string().max(600) }).optional(),
