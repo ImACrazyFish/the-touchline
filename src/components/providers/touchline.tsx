@@ -7,7 +7,7 @@ import { writeDemoArticle } from "@/lib/ai/demo-writer";
 import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
-import { sameCareer } from "@/lib/league-hub";
+import { hubMembers, sameCareer } from "@/lib/league-hub";
 import { mergeNameBook, readNameBook } from "@/lib/fm-import/names";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { moveBrowserSaves } from "@/lib/store/move-browser-saves";
@@ -19,6 +19,8 @@ import { buildImportPlan, leagueKey, squadFrom, type CompetitionNames } from "@/
 import { idBook, mergeIdBook, rememberIds } from "@/lib/fm-graphics/ids";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
 import { chapterEventFor, chapterEventInput, chapterFacts, chapterPlans, previousChapters, type ChapterPlan } from "@/lib/documentary/chapters";
+import { buildEdition, derbyFacts, editionEventInput, frontFacts, publishedEditions, type FrontPage, type PaperRequest } from "@/lib/newspaper/edition";
+import { writeDemoDerby, writeDemoFront } from "@/lib/newspaper/writer";
 import { buildPlayerProfile, playerFacts } from "@/lib/players";
 import { rivalryFacts, rivalryReport } from "@/lib/rivalry";
 import { buildYearReview, reviewEventFor, reviewEventInput, seasonLabel, seasonsDueForReview } from "@/lib/review/year-review";
@@ -86,6 +88,8 @@ interface TouchlineState {
     /** `background` leaves the active save as it is, for importing other managers of the same file. */
     opts?: { intoSaveId?: string; autoWrite?: boolean; background?: boolean; onProgress?: (text: string) => void },
   ): Promise<{ save: Save; added: number; fixtures: number; stories: number; review?: string }>;
+  /** Write the league newspaper for the latest in-game date. False when nobody has played since the last edition. */
+  publishNewspaper(onProgress?: (text: string) => void): Promise<boolean>;
   /** Write (or rewrite) the Year in Review for the season that starts in `year`. */
   writeYearReview(year: number, onProgress?: (text: string) => void): Promise<SaveEvent>;
   /** Write (or rewrite) a documentary chapter. Returns the chapter's article. */
@@ -407,6 +411,47 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     return { event: ev, written };
   };
 
+  /**
+   * The league newspaper: one edition about every manager in the same career as `from`. After a sync
+   * (`auto`) it waits until every manager is imported and at the same in-game day, so a front page
+   * never compares fresh results with old ones, and it never prints the same day twice.
+   */
+  const produceNewspaper = async (from: Save, auto: boolean, onProgress?: (t: string) => void): Promise<boolean> => {
+    const members = hubMembers(from, await store.listSaves());
+    const own = members.flatMap((m) => (m.save && !m.save.shared ? [m.save] : []));
+    const days = new Set(members.map((m) => m.save?.currentDate));
+    if (members.length < 2 || !own.length || (auto && days.size > 1)) return false;
+    const data = Object.fromEntries(await Promise.all(members.filter((m) => m.save).map(async (m) => [m.id, await peekSave(m.id)] as const)));
+    const published = publishedEditions(data);
+    const edition = buildEdition(members, data, published);
+    if (!edition) return false;
+    const old = published.find((p) => p.edition.date === edition.date);
+    if (old && auto) return false;
+
+    // The server not answering at all must not cost the edition: the built-in writer runs here instead.
+    const write = <T,>(req: PaperRequest, fallback: () => T) =>
+      aiPost<T & { source: Article["source"] }>("/api/newspaper/write", req).catch(() => ({ ...fallback(), source: "demo" as const }));
+    onProgress?.("Writing the league newspaper");
+    const front = await write<FrontPage>({ kind: "front", edition, facts: frontFacts(edition, data) }, () => writeDemoFront(edition));
+    const pieces: NewArticle[] = [{ ...front.lead, publishedAt: edition.date, source: front.source }];
+    for (const derby of edition.derbies) {
+      onProgress?.(`Reporting on ${derby.match.homeName} v ${derby.match.awayName}`);
+      const { report, source } = await write<{ report: ArticleDraft }>({ kind: "derby", edition, derby, facts: derbyFacts(edition, derby, data) }, () => ({ report: writeDemoDerby(edition, derby) }));
+      // The page finds each report by its match, so the clubs and the day are always among the tags.
+      pieces.push({ ...report, tags: Array.from(new Set([derby.match.homeName, derby.match.awayName, derby.match.date, ...report.tags])), publishedAt: edition.date, source });
+    }
+
+    // Always on the oldest club, so the archive stays together.
+    const home = [...own].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+    const ev = await store.addEvent(home.id, editionEventInput({ ...edition, managers: edition.managers.map((m) => ({ ...m, line: front.lines[m.clubName] })) }));
+    for (const piece of pieces) await store.addArticle(home.id, { ...piece, eventId: ev.id });
+    if (old) {
+      await Promise.all(old.articles.map((a) => store.deleteArticle(a.id)));
+      await store.deleteEvent(old.event.id);
+    }
+    return true;
+  };
+
   const value: TouchlineState = {
     ready,
     mode: store.mode,
@@ -564,6 +609,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
           review = seasonLabel(due);
         }
       }
+      if (autoWrite) {
+        try {
+          if (await produceNewspaper(target, true, onProgress)) toast("success", "A new edition of the league newspaper is out.");
+        } catch (err) { console.error("[newspaper] not published", err); /* the import itself went fine */ }
+      }
       if (!background) {
         rememberActive(target.id);
         await showSave(target.id);
@@ -608,6 +658,12 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       setEvents((x) => [ev, ...x]);
       setArticles((x) => [a, ...x]);
       return a;
+    },
+    async publishNewspaper(onProgress) {
+      assertOwn(save);
+      const done = await produceNewspaper(save, false, onProgress);
+      if (done) await reloadSave(save.id);
+      return done;
     },
     async writeYearReview(year, onProgress) {
       assertOwn(save);

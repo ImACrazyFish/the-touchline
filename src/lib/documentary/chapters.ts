@@ -1,4 +1,5 @@
 import { buildYearReview, reviewDate, reviewFacts, seasonLabel, seasonYearOf, seasonsWithMatches } from "../review/year-review";
+import { PAPER_NAME } from "../newspaper/edition";
 import type { Article, Save, SaveEvent, SaveEventInput } from "../types";
 
 // The Career Documentary: the save's history cut into chapters, like episodes of a
@@ -27,8 +28,8 @@ export interface ChapterPlan {
   complete: boolean; // the save has moved past it
 }
 
-/** Documentary chapters live on the Documentary page, not in the news feed. */
-export const isChapterArticle = (a: Pick<Article, "tags" | "publication">) => a.publication === "The Touchline Films" || a.tags.includes("Documentary");
+/** Documentary chapters and league newspaper pieces have pages of their own: they stay out of the news feed. */
+export const isChapterArticle = (a: Pick<Article, "tags" | "publication">) => a.publication === "The Touchline Films" || a.publication === PAPER_NAME || a.tags.includes("Documentary");
 
 /** Events that are part of the story (not reviews, chapters or other write-ups). */
 export const storyEvents = (events: SaveEvent[]) =>
