@@ -47,9 +47,9 @@ export function sameCareer(a: Save, b: Save): boolean {
 export function hubMembers(save: Save, saves: Save[]): HubMember[] {
   const members: HubMember[] = [{ id: save.id, clubUid: uidOf(save), clubName: save.clubName, managerName: save.managerName, save }];
   const linked = saves.filter((s) => sameCareer(save, s))
-    .sort((a, b) => (b.importedFrom?.importedAt ?? "").localeCompare(a.importedFrom?.importedAt ?? ""));
+    .sort((a, b) => Number(a.shared ?? false) - Number(b.shared ?? false) || (b.importedFrom?.importedAt ?? "").localeCompare(a.importedFrom?.importedAt ?? ""));
   for (const s of linked) {
-    if (members.some((m) => m.clubUid === uidOf(s))) continue; // the same club imported twice: the newest wins
+    if (members.some((m) => m.clubUid === uidOf(s))) continue; // the same club imported twice: yours wins, then the newest
     members.push({ id: s.id, clubUid: uidOf(s), clubName: s.clubName, managerName: s.managerName, save: s });
   }
   for (const h of save.importedFrom?.humans ?? []) {
@@ -57,6 +57,25 @@ export function hubMembers(save: Save, saves: Save[]): HubMember[] {
     members.push({ id: `club:${h.clubUid}`, clubUid: h.clubUid, clubName: h.clubName, managerName: h.managerName ?? "Human manager" });
   }
   return members;
+}
+
+export interface Career { key: string; label: string; clubs: HubMember[] }
+
+/** All saves, grouped by the FM save they came from: the clubs of one group are what you switch between. */
+export function careers(saves: Save[]): Career[] {
+  const out: Career[] = [];
+  const seen = new Set<string>();
+  // A friend's copy of a club you have yourself would only be a second, read-only entry.
+  const twin = (s: Save) => s.shared && uidOf(s) != null && saves.some((o) => !o.shared && uidOf(o) === uidOf(s) && o.importedFrom?.game === s.importedFrom?.game);
+  for (const s of saves.filter((x) => !twin(x))) {
+    if (seen.has(s.id)) continue;
+    const clubs = hubMembers(s, saves).filter((m) => !m.save || (!seen.has(m.save.id) && !twin(m.save)));
+    for (const m of clubs) seen.add(m.id);
+    // A fixed order, whichever club is on screen.
+    clubs.sort((a, b) => Number(!a.save) - Number(!b.save) || a.clubName.localeCompare(b.clubName));
+    out.push({ key: s.id, label: s.importedFrom ? `${s.importedFrom.game} save, ${s.season}` : s.isDemo ? "Sample" : s.season, clubs });
+  }
+  return out;
 }
 
 /** A club can be renamed on import, so a member answers to the name in the file as well. */

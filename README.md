@@ -23,24 +23,24 @@ Copy `.env.example` to `.env.local` and fill in what you have. Each part works o
 
 When an AI call fails (bad key, no credit, daily limit, timeout), the built-in writer writes the story instead and the app shows the reason once, so stories never go missing. Keys are only read on the server and never reach the browser.
 
-### Accounts and database (Supabase)
+### Database (Supabase)
+
+Without it, saves live in one browser. With it, your clubs are in the database and any device you link can show them. There is no login either way.
 
 1. Create a free project at supabase.com.
 2. In the SQL editor, paste all of `supabase/setup.sql` and run it. It creates every table with Row Level Security. (An existing database: run only the newer files in `supabase/migrations/`, in order.)
-3. Under Authentication, set the Site URL to your app's address and switch off "Confirm email": Supabase's built-in email only reaches members of your own Supabase organization, so your friends would never get theirs.
+3. Under Authentication, add one user with "Auto confirm user" on, and switch off new sign-ups, so strangers can't use your AI quota.
 4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the older `NEXT_PUBLIC_SUPABASE_ANON_KEY` works too). Never the secret key: the build refuses it.
-5. Restart, or redeploy on Vercel; the values are built in. You'll see a sign-in screen.
-6. Once everyone has an account, switch off new sign-ups in Supabase, so strangers can't use your AI quota.
+5. Restart, or redeploy on Vercel; the values are built in.
+6. Run `supabase/recover-link.sql` with that user's email address. The answer is your private link: open it once in your browser.
 
-The first account to sign in on a browser that already holds saves gets them, stories and all (`lib/store/move-browser-saves.ts`). The browser's copy stays as a backup. Sign in at the same address you used before: browsers keep saves per address.
+**How a browser gets in.** The database only answers to a browser that is linked to your clubs (a Supabase session the browser keeps and renews by itself). Another device is linked by opening the private link from My Save Settings there once; its key sits behind the `#`, which is never sent to a server. "Replace the link" makes the old link and all other devices stop working. A browser that isn't linked keeps its own saves, says so in a bar at the top, and gets the built-in writer instead of your AI quota. When it is linked later, its saves move along (`lib/store/move-browser-saves.ts`). Lost every linked browser and the link? `supabase/recover-link.sql` makes a new one.
 
-**Sharing.** On the League hub, "Share this league" makes an invite link. Anyone with an account who opens it can read the careers in that league, never change them; only the person who imported a save can. The owner can remove people (which also changes the link), make a new link or stop sharing. The rules are database policies in `0006_accounts_and_leagues.sql`.
+**Old invites.** Until December 2026 there were accounts and league invites. People who joined then can still read those clubs, never change them; "Stop sharing" on the League hub ends that.
 
 What stays on the device: the link to the `.fm` file for one-click sync, because a browser can't hand that to another computer.
 
 After adding a migration, run `npm run db:bundle` to refresh `supabase/setup.sql`.
-
-When Supabase is on, the generate endpoint also requires a signed-in user, so nobody else can spend your AI quota.
 
 ## Importing a Football Manager save
 
@@ -56,6 +56,9 @@ It also imports match details (player ratings, goals, assists, substitutions, pl
 match, team stats), transfers in and out, recent injuries and (FM27) live bids, then the
 newsroom writes match reports, transfer and injury stories, a season round-up and fan reactions
 by itself. "Sync with FM" (Chrome/Edge) re-reads the same file in one click and only adds what's new.
+A multiplayer file holds several human managers: importing or syncing brings in all their clubs
+(`components/saves/use-career-sync.ts`), each stored as a save of its own, and the bar at the top of
+every page switches between them.
 FM saves don't store competition, nation or league names, so the import asks once and remembers
 them by the game's database ids.
 
@@ -90,7 +93,7 @@ supabase/migrations/      database schema with RLS
 
 **Player profiles.** `/players` lists the squad; each player has a ratings trend, a career story, a timeline and every article that names him (`lib/players.ts`). The squad and its season totals are stored with the import info on the save, so no migration is needed.
 
-**League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync all managers" reads the file once and imports or updates every human manager. With accounts on, the hub can be shared with the other managers through an invite link.
+**League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync with FM" reads the file once and imports or updates every human manager.
 
 **League newspaper.** `/newspaper` prints one front page about every manager in a multiplayer save (`lib/newspaper/`): the biggest result, a line on each manager, the manager of the month race, and a report for every match between two managers. A new edition comes out after a sync once every manager is at the same in-game day. The edition's numbers are kept in a `documentary` event (`paper:<date>`), so it needs no migration.
 

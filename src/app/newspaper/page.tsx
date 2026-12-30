@@ -1,9 +1,9 @@
 "use client";
 import { ArrowDown, ArrowUp, Crown, Newspaper, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { SyncLeague } from "@/components/hub/sync-league";
 import { useToast } from "@/components/providers/toast";
 import { useTouchline } from "@/components/providers/touchline";
+import { SyncWithFm } from "@/components/saves/fm-sync";
 import { ShareCardButton } from "@/components/share/share-card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ClubCrest } from "@/components/ui/club-crest";
@@ -66,13 +66,13 @@ export default function NewspaperPage() {
           {imported.length > 1 && (!current || shown === editions[0]) && (
             <Button variant="secondary" loading={!!progress} icon={<RefreshCw className="size-4" />} onClick={publish}>{progress ?? (current ? "Rewrite this edition" : "Publish an edition now")}</Button>
           )}
-          <SyncLeague onDone={() => { setPicked(null); setVersion((v) => v + 1); }} />
+          <SyncWithFm onDone={() => { setPicked(null); setVersion((v) => v + 1); }} />
         </>}
       />
       {!data ? <div className="space-y-6"><Skeleton className="h-24" /><Skeleton className="h-96" /></div> : !shown ? (
         <div className="border border-line bg-panel">
           <EmptyState icon={<Newspaper className="size-5" />} title="No edition yet"
-            body={imported.length > 1 ? "Publish the first edition now, or let the next sync do it." : "The newspaper needs a multiplayer save with at least two managers. Import one, then sync all managers."}
+            body={imported.length > 1 ? "Publish the first edition now, or let the next sync do it." : "The newspaper needs a multiplayer save with at least two managers. Import one to begin."}
             action={save.importedFrom ? undefined : <ButtonLink href="/saves/import">Import .fm save</ButtonLink>} />
         </div>
       ) : (

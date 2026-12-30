@@ -54,7 +54,7 @@ function mutate<T>(fn: (db: DB) => T): T {
   return out;
 }
 
-/** What this browser holds from before accounts were switched on, or null. Never seeds the sample save. */
+/** What this browser holds of its own, or null. Never seeds the sample save. */
 export function readBrowserDb(): BrowserDb | null {
   return typeof window !== "undefined" && window.localStorage.getItem(KEY) ? read() : null;
 }
