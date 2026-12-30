@@ -92,6 +92,8 @@ supabase/migrations/      database schema with RLS
 
 **League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync all managers" reads the file once and imports or updates every human manager. With accounts on, the hub can be shared with the other managers through an invite link.
 
+**League newspaper.** `/newspaper` prints one front page about every manager in a multiplayer save (`lib/newspaper/`): the biggest result, a line on each manager, the manager of the month race, and a report for every match between two managers. A new edition comes out after a sync once every manager is at the same in-game day. The edition's numbers are kept in a `documentary` event (`paper:<date>`), so it needs no migration.
+
 **Headline cards.** `lib/share-card.ts` draws a story as a 1080x1080 PNG in the browser, to copy, download or share.
 
 **Facts are locked.** The prompt marks scores, scorers, fees and dates as fixed, and tells the model not to name scorers when none were given.
