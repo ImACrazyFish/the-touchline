@@ -1,7 +1,7 @@
 "use client";
-import { createContext, useContext, useMemo, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { forgetFolder, graphicUrl, loadPickedFiles, pickFolder, regrantFolder, restoreFolder, type FolderState, type GraphicKind } from "@/lib/fm-graphics/folder";
-import { idBook } from "@/lib/fm-graphics/ids";
+import { idBook, idBookRevision, onIdBookChange } from "@/lib/fm-graphics/ids";
 
 // The user's own FM graphics folder (logos, stadium pictures), read locally in the browser.
 
@@ -10,7 +10,7 @@ interface GraphicsCtx {
   version: number; // bumps whenever the folder changes, so pictures load again
   connect(): Promise<boolean>;
   regrant(): Promise<void>;
-  pickFiles(files: FileList): void;
+  pickFiles(files: FileList): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -34,7 +34,7 @@ export function GraphicsProvider({ children }: { children: ReactNode }) {
       return ok;
     },
     async regrant() { changed(await regrantFolder()); },
-    pickFiles(files) { loadPickedFiles(files); changed("ready"); },
+    async pickFiles(files) { await loadPickedFiles(files); changed("ready"); },
     async disconnect() { await forgetFolder(); changed("none"); },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -64,14 +64,20 @@ export function useGraphic(kind: GraphicKind, id: number | undefined | null): st
 
 /** FM ids for a club shown by name, from earlier imports on this device. */
 export function useClubIds(name: string | undefined | null, uid?: number | null) {
-  const { version } = useContext(Ctx) ?? { version: 0 };
+  const revision = useIdBookRevision();
   return useMemo(() => {
-    void version; // re-read after an import or a new folder
+    void revision; // re-read after an import, or when ids arrive from the database
     const known = name ? idBook().clubs[name] : undefined;
     return uid != null ? { uid, stadium: known?.uid === uid ? known.stadium : undefined } : known;
-  }, [name, uid, version]);
+  }, [name, uid, revision]);
 }
+
+/** Changes whenever the name-to-FM-id book does. */
+export const useIdBookRevision = () => useSyncExternalStore(onIdBookChange, idBookRevision, () => 0);
 
 export const useClubLogo = (name: string | undefined | null, uid?: number | null) => useGraphic("club", useClubIds(name, uid)?.uid);
 export const useStadiumPicture = (club: string | undefined | null, uid?: number | null) => useGraphic("stadium", useClubIds(club, uid)?.stadium);
-export const useCompetitionLogo = (name: string | undefined | null) => useGraphic("comp", name ? idBook().competitions[name] : undefined);
+export function useCompetitionLogo(name: string | undefined | null) {
+  useIdBookRevision();
+  return useGraphic("comp", name ? idBook().competitions[name] : undefined);
+}

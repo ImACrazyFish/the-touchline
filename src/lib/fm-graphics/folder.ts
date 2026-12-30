@@ -29,6 +29,27 @@ type PickerWindow = Window & { showDirectoryPicker?: (opts?: unknown) => Promise
 interface Source {
   dirs: Record<GraphicKind, unknown[]>; // DirHandles (folder access) in search order
   files?: Map<string, File>; // "<kind>:<id>" -> file (picked with a plain file input)
+  /** "<kind>:<id>" -> a file a pack's config.xml names for it (packs whose files are named by club name). */
+  mapped?: Map<string, { dir: unknown; from: string }>;
+}
+
+// FM's own way to point a picture at an id: <record from="lunex_fc" to="graphics/pictures/club/2000778269/logo"/>
+const RECORD = /<record\s+from="([^"]+)"\s+to="(?:graphics\/)?pictures\/([a-z_]+)\/(\d+)\/([a-z_]+)"/gi;
+const TARGET: Record<string, Record<string, GraphicKind>> = {
+  club: { logo: "club" }, clubs: { logo: "club" }, team: { logo: "club" },
+  comp: { logo: "comp" }, competition: { logo: "comp" }, competitions: { logo: "comp" },
+  nation: { logo: "nation" }, nations: { logo: "nation" },
+  stadium: { background: "stadium" }, stadiums: { background: "stadium" },
+};
+
+/** The pictures a config.xml maps to FM ids, as "<kind>:<id>" -> file path (no extension) relative to it. */
+export function parseConfig(xml: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const m of xml.matchAll(RECORD)) {
+    const kind = TARGET[m[2].toLowerCase()]?.[m[4].toLowerCase()];
+    if (kind) out.push([`${kind}:${m[3]}`, m[1]]);
+  }
+  return out;
 }
 
 export const canRememberFolders = () => typeof window !== "undefined" && "showDirectoryPicker" in window && "indexedDB" in window;
@@ -54,9 +75,19 @@ async function child(dir: DirHandle, name: string): Promise<DirHandle | null> {
 /** Search a picked folder (the graphics folder, one pack, or the FM folder) for logo and stadium packs. */
 async function scan(root: DirHandle): Promise<Source> {
   const dirs: Source["dirs"] = { club: [], comp: [], nation: [], stadium: [] };
+  const mapped: NonNullable<Source["mapped"]> = new Map();
   const visit = async (dir: DirHandle, depth: number) => {
     const subs: DirHandle[] = [];
-    for await (const e of dir.values()) if (e.kind === "directory") subs.push(e as DirHandle);
+    let config: FileHandle | null = null;
+    for await (const e of dir.values()) {
+      if (e.kind === "directory") subs.push(e as DirHandle);
+      else if (lower(e.name) === "config.xml") config = e as FileHandle;
+    }
+    if (config) {
+      try {
+        for (const [key, from] of parseConfig(await (await config.getFile()).text())) if (!mapped.has(key)) mapped.set(key, { dir, from });
+      } catch { /* an unreadable config only loses that pack */ }
+    }
     const named = (n: string) => subs.find((d) => lower(d.name) === n);
     let found = false;
     for (const [kind, folder] of [["club", "clubs"], ["comp", "competitions"], ["nation", "nations"]] as const) {
@@ -78,12 +109,14 @@ async function scan(root: DirHandle): Promise<Source> {
     for (const d of subs) if (!SKIP.test(d.name) && !SKIP_PACK.test(d.name)) await visit(d, depth + 1);
   };
   await visit(root, 0);
-  return { dirs };
+  return { dirs, mapped };
 }
 
 /** Index files picked with <input webkitdirectory> (browsers without folder access). */
-function indexFiles(list: FileList): Source {
+async function indexFiles(list: FileList): Promise<Source> {
   const files = new Map<string, File>();
+  const byPath = new Map<string, File>();
+  const configs: [string, File][] = [];
   const pattern: [GraphicKind, RegExp][] = [
     ["club", /\/clubs\/(?:normal\/)?(\d+)(?:_club)?\.png$/i],
     ["comp", /\/competitions\/(?:normal\/)?(\d+)(?:_comp)?\.png$/i],
@@ -92,10 +125,22 @@ function indexFiles(list: FileList): Source {
   ];
   for (const f of Array.from(list)) {
     const path = "/" + ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
+    if (/\/config\.xml$/i.test(path)) configs.push([path.slice(0, -"config.xml".length), f]);
+    else if (/\.(png|jpe?g)$/i.test(path)) byPath.set(path.toLowerCase(), f);
     for (const [kind, re] of pattern) {
       const m = re.exec(path);
       if (m && !files.has(`${kind}:${m[1]}`)) files.set(`${kind}:${m[1]}`, f);
     }
+  }
+  for (const [dir, config] of configs) {
+    try {
+      for (const [key, from] of parseConfig(await config.text())) {
+        if (files.has(key)) continue;
+        const base = (dir + from).toLowerCase();
+        const hit = /\.(png|jpe?g)$/i.test(base) ? byPath.get(base) : byPath.get(`${base}.png`) ?? byPath.get(`${base}.jpg`) ?? byPath.get(`${base}.jpeg`);
+        if (hit) files.set(key, hit);
+      }
+    } catch { /* an unreadable config only loses that pack */ }
   }
   return { dirs: { club: [], comp: [], nation: [], stadium: [] }, files };
 }
@@ -147,7 +192,9 @@ export function folderSummary(): Record<GraphicKind, number> | null {
     for (const k of source.files.keys()) out[k.split(":")[0] as GraphicKind]++;
     return out;
   }
-  return { club: source.dirs.club.length, comp: source.dirs.comp.length, nation: source.dirs.nation.length, stadium: source.dirs.stadium.length };
+  const out = { club: source.dirs.club.length, comp: source.dirs.comp.length, nation: source.dirs.nation.length, stadium: source.dirs.stadium.length };
+  for (const k of source.mapped?.keys() ?? []) out[k.split(":")[0] as GraphicKind]++;
+  return out;
 }
 
 /** On app start: reopen the remembered folder if the browser still allows it. */
@@ -184,9 +231,9 @@ export async function pickFolder(): Promise<boolean> {
 }
 
 /** Browsers without folder access: use the files of an <input webkitdirectory>. */
-export function loadPickedFiles(list: FileList) {
+export async function loadPickedFiles(list: FileList) {
   const first = list[0] as (File & { webkitRelativePath?: string }) | undefined;
-  reset(indexFiles(list), first?.webkitRelativePath?.split("/")[0] ?? "graphics");
+  reset(await indexFiles(list), first?.webkitRelativePath?.split("/")[0] ?? "graphics");
 }
 
 export async function forgetFolder() {
@@ -197,10 +244,29 @@ export async function forgetFolder() {
 async function find(kind: GraphicKind, id: number): Promise<File | null> {
   if (!source) return null;
   if (source.files) return source.files.get(`${kind}:${id}`) ?? null;
+  const named = source.mapped?.get(`${kind}:${id}`);
+  if (named) {
+    const file = await mappedFile(named.dir as DirHandle, named.from);
+    if (file) return file;
+  }
   for (const dir of source.dirs[kind] as DirHandle[]) {
     for (const name of NAMES[kind](id)) {
       try { return await (await dir.getFileHandle(name)).getFile(); } catch { /* not in this pack */ }
     }
+  }
+  return null;
+}
+
+async function mappedFile(dir: DirHandle, from: string): Promise<File | null> {
+  const parts = from.split("/").filter(Boolean);
+  const last = parts.pop();
+  if (!last) return null;
+  try {
+    for (const p of parts) dir = await dir.getDirectoryHandle(p);
+  } catch { return null; }
+  const names = /\.(png|jpe?g)$/i.test(last) ? [last] : [`${last}.png`, `${last}.jpg`, `${last}.jpeg`];
+  for (const name of names) {
+    try { return await (await dir.getFileHandle(name)).getFile(); } catch { /* try the next extension */ }
   }
   return null;
 }

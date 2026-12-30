@@ -1,12 +1,14 @@
 "use client";
 import { FolderOpen, ImageIcon, Unplug } from "lucide-react";
-import { useRef, useState } from "react";
-import { useGraphics, useClubLogo, useStadiumPicture } from "@/components/providers/graphics";
+import { useEffect, useRef, useState } from "react";
+import { useGraphics, useClubLogo, useIdBookRevision, useStadiumPicture } from "@/components/providers/graphics";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { Button } from "@/components/ui/button";
 import { Badge, Panel, PanelHeader } from "@/components/ui/panel";
-import { canRememberFolders, folderName, folderSummary } from "@/lib/fm-graphics/folder";
+import { canRememberFolders, folderName, folderSummary, graphicUrl } from "@/lib/fm-graphics/folder";
+import { idBook } from "@/lib/fm-graphics/ids";
+import type { Save } from "@/lib/types";
 
 /** Connect the user's FM graphics folder: club logos and stadium pictures, read on this device only. */
 export function GraphicsPanel() {
@@ -60,7 +62,7 @@ export function GraphicsPanel() {
             className="hidden"
             webkitdirectory=""
             multiple
-            onChange={(e) => { if (e.target.files?.length) { pickFiles(e.target.files); toast("success", "Graphics loaded for this visit."); } }}
+            onChange={async (e) => { if (e.target.files?.length) { await pickFiles(e.target.files); toast("success", "Graphics loaded for this visit."); } }}
           />
         </div>
         {state === "needs-permission" && <p className="text-xs text-mist">The browser needs a click to read the folder again this visit.</p>}
@@ -74,7 +76,47 @@ export function GraphicsPanel() {
             <span className="text-xs text-mist">{save.clubName}</span>
           </div>
         )}
+        {state === "ready" && save && <GraphicsCheck save={save} />}
       </div>
     </Panel>
   );
 }
+
+interface Check { clubs: number; unknown: string[]; missing: string[]; ground: "found" | "missing" | "unknown" }
+
+/** Says plainly what the folder gives this club, and what is missing and why. */
+function GraphicsCheck({ save }: { save: Save }) {
+  const { version } = useGraphics();
+  const revision = useIdBookRevision();
+  const [check, setCheck] = useState<Check | null>(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const book = idBook();
+      const names = [...new Set([save.clubName, ...(save.leagueTable ?? []).map((r) => r.club)])];
+      const unknown: string[] = [], missing: string[] = [];
+      for (const name of names) {
+        const uid = name === save.clubName ? (save.importedFrom?.clubUid ?? book.clubs[name]?.uid) : book.clubs[name]?.uid;
+        if (uid == null) unknown.push(name);
+        else if (!(await graphicUrl("club", uid))) missing.push(name);
+      }
+      const own = book.clubs[save.clubName];
+      const stadium = own && (save.importedFrom?.clubUid == null || own.uid === save.importedFrom.clubUid) ? own.stadium : undefined;
+      const ground = stadium == null ? "unknown" : (await graphicUrl("stadium", stadium)) ? "found" : "missing";
+      if (live) setCheck({ clubs: names.length, unknown, missing, ground });
+    })();
+    return () => { live = false; };
+  }, [save, version, revision]);
+  if (!check) return null;
+  const shown = check.clubs - check.unknown.length - check.missing.length;
+  return (
+    <div className="space-y-1 border-t border-line pt-3 text-xs text-fog">
+      <p><span className="text-chalk">{save.clubName} and its league:</span> {shown} of {check.clubs} logos found.</p>
+      {check.unknown.length > 0 && <p>Not linked to FM yet, so press Sync with FM once: {list(check.unknown)}.</p>}
+      {check.missing.length > 0 && <p>Your logo pack has no logo for {list(check.missing)}. Those keep the plain crest.</p>}
+      <p>Stadium picture: {check.ground === "found" ? "found." : check.ground === "missing" ? "your stadium pack has no picture of this ground, so stories use a stock photo." : "the ground isn't known yet, so press Sync with FM once."}</p>
+    </div>
+  );
+}
+
+const list = (names: string[]) => (names.length > 6 ? `${names.slice(0, 6).join(", ")} and ${names.length - 6} more` : names.join(", "));
