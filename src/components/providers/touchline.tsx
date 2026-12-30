@@ -1,5 +1,5 @@
 "use client";
-import type { Session } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, type Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
@@ -7,14 +7,14 @@ import { writeDemoArticle } from "@/lib/ai/demo-writer";
 import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
-import { mergeNameBook, readNameBook } from "@/lib/fm-import/names";
 import { sameCareer } from "@/lib/league-hub";
-import { shareSave } from "@/lib/league-share";
+import { mergeNameBook, readNameBook } from "@/lib/fm-import/names";
 import { localStore, resetDemoData } from "@/lib/store/local-store";
 import { moveBrowserSaves } from "@/lib/store/move-browser-saves";
 import { supabaseStore } from "@/lib/store/supabase-store";
 import type { AccountPrefs, DataStore, NewArticle } from "@/lib/store/types";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase/client";
+import { openDeviceLink } from "@/lib/supabase/device-link";
 import { buildImportPlan, leagueKey, squadFrom, type CompetitionNames } from "@/lib/fm-import/map";
 import { idBook, mergeIdBook, rememberIds } from "@/lib/fm-graphics/ids";
 import type { FmSaveSummary } from "@/lib/fm-import/types";
@@ -44,15 +44,17 @@ interface TouchlineState {
   ready: boolean;
   mode: DataStore["mode"];
   status: Status;
+  /** What links this browser to your clubs in the database. Kept by the browser: there is no login. */
   session: Session | null;
-  needsAuth: boolean;
-  /** Set while this browser's saves are being moved to the account that just signed in. */
+  /** There is a database, but this browser isn't linked to it: it keeps its own saves until you open your private link. */
+  unlinked: boolean;
+  /** Set while this browser's own saves are being moved to the database. */
   moving: string | null;
   /** Why the saves could not be loaded or moved. Stays on screen, so an empty app never looks like lost saves. */
   loadError: string | null;
   /** False for a career someone shared with you: read along, but nothing to write, sync or edit. */
   canEdit: boolean;
-  /** Load the list of saves again, after joining, sharing or leaving a league. */
+  /** Load the list of saves again. */
   refreshSaves(): Promise<void>;
   saves: Save[];
   save: Save | null;
@@ -69,8 +71,10 @@ interface TouchlineState {
   unsettledFinals: SaveEvent[];
   /** The user tells us who won a final's shootout: a trophy (with its feature) or a final defeat. */
   settleShootout(eventId: string, won: boolean): Promise<void>;
-  /** Switch to another save. Resolves once its stories and events are loaded. */
+  /** Switch to another club. The current one stays on screen until the new one's stories and events are loaded. */
   selectSave(id: string): Promise<void>;
+  /** The club being switched to, while it loads. */
+  switchingTo: string | null;
   /** Another save's events and articles, without switching to it. */
   peekSave(id: string): Promise<{ events: SaveEvent[]; articles: Article[] }>;
   /** Write a feature on one player from his profile, filed in the newsroom. */
@@ -101,7 +105,6 @@ interface TouchlineState {
   rewriteWithAI(article: Article): Promise<boolean>;
   deleteArticle(id: string): Promise<void>;
   resetDemo(): Promise<void>;
-  signOut(): Promise<void>;
 }
 
 const Ctx = createContext<TouchlineState | null>(null);
@@ -110,39 +113,59 @@ const REWRITABLE = new Set<SaveEvent["type"]>(["match_result", "signing", "sale"
 
 export function TouchlineProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
-  const store: DataStore = supabaseConfigured ? supabaseStore : localStore;
   const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState<Status>({ ai: false, database: supabaseConfigured });
+  const [server, setServer] = useState<Status>({ ai: false, database: supabaseConfigured });
   const [session, setSession] = useState<Session | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabaseConfigured);
   const [moving, setMoving] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saves, setSaves] = useState<Save[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [events, setEvents] = useState<SaveEvent[]>([]);
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const [allEvents, setEvents] = useState<SaveEvent[]>([]);
+  const [allArticles, setArticles] = useState<Article[]>([]);
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
-  const [fanFeeds, setFeeds] = useState<FanFeed[]>([]);
+  const [allFeeds, setFeeds] = useState<FanFeed[]>([]);
+  // A story that finishes writing after you switched clubs belongs to the other club, not on this screen.
+  const events = useMemo(() => allEvents.filter((e) => e.saveId === activeId), [allEvents, activeId]);
+  const articles = useMemo(() => allArticles.filter((a) => a.saveId === activeId), [allArticles, activeId]);
+  const fanFeeds = useMemo(() => allFeeds.filter((f) => f.saveId === activeId), [allFeeds, activeId]);
 
   // Server capabilities (is an OpenAI key configured?)
   useEffect(() => {
-    fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
+    fetch("/api/status").then((r) => r.json()).then(setServer).catch(() => {});
   }, []);
 
-  // Auth (Supabase mode only)
+  // Is this browser linked to the database? (Only when there is one.)
   useEffect(() => {
     if (!supabaseConfigured) return;
     const sb = getSupabase();
-    sb.auth.getSession().then(({ data }) => {
+    let cancelled = false;
+    let stop = () => {};
+    (async () => {
+      const problem = await openDeviceLink();
+      const { data, error } = await sb.auth.getSession();
+      if (cancelled) return;
+      if (problem) toast("error", problem);
+      if (error && isAuthRetryableFetchError(error)) {
+        // Offline, not unlinked: showing this browser's own saves now would look like lost clubs.
+        setLoadError("Couldn't reach the database, so your clubs can't be shown right now. Nothing is lost.");
+        setReady(true);
+        return;
+      }
       setSession(data.session);
       setAuthChecked(true);
-    });
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
+      const sub = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+      stop = () => sub.data.subscription.unsubscribe();
+    })();
+    return () => { cancelled = true; stop(); };
+  }, [toast]);
 
   const userId = session?.user.id ?? null;
-  const needsAuth = supabaseConfigured && authChecked && !session;
+  const unlinked = supabaseConfigured && authChecked && !session;
+  const store: DataStore = userId ? supabaseStore : localStore;
+  // The AI allowance is for linked browsers (the server checks): anyone else gets the built-in writer.
+  const status = useMemo<Status>(() => (unlinked ? { ...server, ai: false, provider: null, model: null } : server), [server, unlinked]);
 
   const loadSaves = useCallback(async () => {
     // Preferences are a nicety: without them the saves still load.
@@ -151,25 +174,36 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     mergeIdBook(prefs.fmNames?.ids);
     setSaves(list);
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_KEY) : null;
-    const next = (list.find((s) => s.id === stored) ?? list.find((s) => s.id === prefs.activeSaveId) ?? list[0])?.id ?? null;
-    setActiveId(next);
-    return next;
+    return (list.find((s) => s.id === stored) ?? list.find((s) => s.id === prefs.activeSaveId) ?? list[0])?.id ?? null;
   }, [store]);
 
-  const loadSaveData = useCallback(async (id: string | null) => {
-    if (!id) { setEvents([]); setArticles([]); setFixtures([]); setFeeds([]); return; }
-    const [e, a, f, fd] = await Promise.all([
-      store.listEvents(id), store.listArticles(id), store.listFixtures(id), store.listFanFeeds(id),
-    ]);
-    setEvents(e); setArticles(a); setFixtures(f);
-    setFeeds(fd.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
+  /** Put a save on screen, with everything in it at once. When you tap through clubs quickly, the last tap wins. */
+  const wanted = useRef<{ id: string | null }>({ id: null });
+  const showSave = useCallback(async (id: string | null) => {
+    const before = wanted.current;
+    const mine = (wanted.current = { id });
+    try {
+      const [e, a, f, fd] = id
+        ? await Promise.all([store.listEvents(id), store.listArticles(id), store.listFixtures(id), store.listFanFeeds(id)])
+        : [[], [], [], []];
+      if (wanted.current !== mine) return;
+      setActiveId(id);
+      setEvents(e); setArticles(a); setFixtures(f);
+      setFeeds(fd.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
+    } catch (err) {
+      if (wanted.current === mine) wanted.current = before;
+      throw err;
+    }
   }, [store]);
+  /** Load a save again after writing to it, unless another club is on screen by now. */
+  const reloadSave = useCallback(async (id: string) => { if (wanted.current.id === id) await showSave(id); }, [showSave]);
 
-  // Load everything once we know who is looking, and again when someone else signs in.
+  // Load everything once we know where the saves are.
   useEffect(() => {
-    if (!authChecked || (supabaseConfigured && !userId)) return;
+    if (!authChecked) return;
     let cancelled = false;
     (async () => {
+      setReady(false); // also when a private link is opened in another tab
       try {
         if (userId) {
           const { moved, failed } = await moveBrowserSaves(userId, (t) => { if (!cancelled) setMoving(t); });
@@ -177,13 +211,13 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
           if (active) window.localStorage.setItem(ACTIVE_KEY, active.to);
           if (moved.length) {
             await store.savePrefs({ fmNames: { ...readNameBook(), ids: idBook() }, ...(active ? { activeSaveId: active.to } : {}) }).catch(() => undefined);
-            toast("success", `${moved.length} ${moved.length === 1 ? "career is" : "careers are"} now in your account, with every story.`);
+            toast("success", `${moved.length} ${moved.length === 1 ? "career is" : "careers are"} now with your other clubs, with every story.`);
           }
-          if (failed.length && !cancelled) setLoadError(`Couldn't move ${failed.map((f) => f.name).join(" and ")} to your account yet. Nothing is lost: it is still in this browser. ${failed[0].reason}`);
+          if (failed.length && !cancelled) setLoadError(`Couldn't move ${failed.map((f) => f.name).join(" and ")} to your other clubs yet. Nothing is lost: it is still in this browser. ${failed[0].reason}`);
         }
         if (cancelled) return;
         const id = await loadSaves();
-        if (!cancelled) await loadSaveData(id);
+        if (!cancelled) await showSave(id);
       } catch (err) {
         if (!cancelled) setLoadError(`Couldn't load your saves. ${(err as Error).message}`);
       } finally {
@@ -191,7 +225,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [authChecked, userId, store, loadSaves, loadSaveData, toast]);
+  }, [authChecked, userId, store, loadSaves, showSave, toast]);
 
   const save = saves.find((s) => s.id === activeId) ?? null;
   const sortedEvents = useMemo(() => [...events].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [events]);
@@ -199,27 +233,33 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   const table = useMemo(() => (save ? buildTable(save, events) : []), [save, events]);
 
   const refreshSaves = useCallback(async () => {
-    await loadSaveData(await loadSaves());
-  }, [loadSaves, loadSaveData]);
+    await showSave(await loadSaves());
+  }, [loadSaves, showSave]);
 
-  /** Remember the active save here and with the account, so another device opens on it too. */
+  /** Remember the active save here and in the database, so another device opens on it too. */
   const rememberActive = useCallback((id: string) => {
     window.localStorage.setItem(ACTIVE_KEY, id);
     void store.savePrefs({ activeSaveId: id }).catch(() => undefined);
   }, [store]);
 
-  const selectSave = useCallback((id: string) => {
-    rememberActive(id);
-    setActiveId(id);
-    return loadSaveData(id).catch((err) => toast("error", (err as Error).message));
-  }, [rememberActive, loadSaveData, toast]);
+  const selectSave = useCallback(async (id: string) => {
+    setSwitchingTo(id);
+    try {
+      await showSave(id);
+      if (wanted.current.id === id) rememberActive(id);
+    } catch (err) {
+      toast("error", (err as Error).message);
+    } finally {
+      setSwitchingTo((x) => (x === id ? null : x));
+    }
+  }, [rememberActive, showSave, toast]);
 
   const peekSave = useCallback(async (id: string) => {
     const [e, a] = await Promise.all([store.listEvents(id), store.listArticles(id)]);
     return { events: e, articles: a };
   }, [store]);
 
-  /** POST to one of our AI routes, with the user's token when accounts are on. */
+  /** POST to one of our AI routes, with this browser's token when there is a database. */
   const lastAiCall = useRef(0);
   const warned = useRef(new Set<string>());
   const aiPost = useCallback(async <T,>(path: string, body: unknown): Promise<T> => {
@@ -230,7 +270,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (supabaseConfigured) {
+    if (userId) {
       // Ask each time: a long sync can outlive the token it started with.
       const { data } = await getSupabase().auth.getSession();
       if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
@@ -245,7 +285,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       toast("error", `AI writing unavailable, so the built-in writer was used. ${w.message}`);
     }
     return data as T;
-  }, [status.provider, toast]);
+  }, [status.provider, userId, toast]);
 
   /** Written documentary chapters dated up to `date`, oldest first: the save's long-term memory. */
   const chaptersBefore = (target: Save, history: SaveEvent[], arts: Article[], date: string) =>
@@ -368,11 +408,11 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
   };
 
   const value: TouchlineState = {
-    ready: ready || needsAuth,
+    ready,
     mode: store.mode,
     status,
     session,
-    needsAuth,
+    unlinked,
     moving,
     loadError,
     canEdit: Boolean(save && !save.shared),
@@ -471,6 +511,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return feed;
     },
     selectSave,
+    switchingTo,
     async createSave(input) {
       const s = await store.createSave(input);
       await store.addEvent(s.id, {
@@ -478,7 +519,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         players: [], clubs: [], importance: 3, description: `Takes charge ahead of the ${s.season} season.`,
       });
       setSaves((x) => [s, ...x]);
-      selectSave(s.id);
+      await selectSave(s.id);
       return s;
     },
     async importFmSave(summary, input, names, opts = {}) {
@@ -507,13 +548,6 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         target = await store.createSave({ ...input, leagueTable: plan.table, competitions: plan.competitions, importedFrom });
         setSaves((x) => [target, ...x]);
       }
-      // Another manager from a career you already share joins that league, whether new here or imported before.
-      const leagueId = target.leagueId ? undefined : saves.find((s) => !s.shared && s.leagueId && sameCareer(s, target))?.leagueId;
-      if (leagueId) {
-        await shareSave(target.id, leagueId);
-        target = { ...target, leagueId };
-        setSaves((x) => x.map((y) => (y.id === target.id ? target : y)));
-      }
       const created = await store.addEvents(target.id, fresh);
       await store.replaceFixtures(target.id, plan.fixtures);
       let stories = 0;
@@ -532,8 +566,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       }
       if (!background) {
         rememberActive(target.id);
-        setActiveId(target.id);
-        await loadSaveData(target.id);
+        await showSave(target.id);
       }
       return { save: target, added: created.length, fixtures: plan.fixtures.length, stories, review };
     },
@@ -556,7 +589,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       });
       const ev = await store.addEvent(save.id, chapterEventInput(save, plan));
       const a = await store.addArticle(save.id, { ...draft, eventId: ev.id, publishedAt: ev.date, source });
-      await loadSaveData(save.id);
+      await reloadSave(save.id);
       return a;
     },
     async writeRivalryFeature(rival) {
@@ -580,7 +613,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       assertOwn(save);
       const history = await store.listEvents(save.id);
       const { event } = await produceYearReview(save, history, year, onProgress);
-      await loadSaveData(save.id);
+      await reloadSave(save.id);
       return event;
     },
     async updateSave(patch) {
@@ -592,12 +625,14 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       if (saves.find((s) => s.id === id)?.shared) throw new Error(READ_ONLY);
       await store.deleteSave(id);
       const rest = saves.filter((s) => s.id !== id);
-      setSaves(rest);
       if (activeId === id) {
-        const next = rest[0]?.id ?? null;
-        if (next) selectSave(next);
-        else { setActiveId(null); await loadSaveData(null); }
+        // Stay in the same career if there is another club left in it.
+        const gone = saves.find((s) => s.id === id)!;
+        const next = (rest.find((s) => sameCareer(gone, s)) ?? rest[0])?.id;
+        if (next) await selectSave(next);
+        else await showSave(null);
       }
+      setSaves(rest);
     },
     async addEvent(input) {
       assertOwn(save);
@@ -661,18 +696,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     async resetDemo() {
       resetDemoData();
       window.localStorage.removeItem(ACTIVE_KEY);
-      const id = await loadSaves();
-      await loadSaveData(id);
-    },
-    async signOut() {
-      if (!supabaseConfigured) return;
-      // Only on this device, and leave nothing of this account on screen for the next one.
-      await getSupabase().auth.signOut({ scope: "local" });
-      setReady(false);
-      setLoadError(null);
-      setSaves([]);
-      setActiveId(null);
-      await loadSaveData(null);
+      await showSave(await loadSaves());
     },
   };
 

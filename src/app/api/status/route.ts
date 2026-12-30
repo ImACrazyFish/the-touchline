@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { z } from "zod";
 import { aiProblem, aiProvider, completeJSON, configuredModel } from "@/lib/ai/openai";
-import { requireUser } from "@/lib/api";
+import { mayUseAI } from "@/lib/api";
 import { supabaseServerConfigured } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
@@ -13,8 +13,7 @@ export async function GET(req: Request) {
   const provider = aiProvider();
   const base = { ai: provider !== null, provider, model: provider ? configuredModel() : null, database: supabaseServerConfigured() };
   if (!new URL(req.url).searchParams.has("check") || !provider) return NextResponse.json(base);
-  const denied = await requireUser(req);
-  if (denied) return denied;
+  if (!(await mayUseAI(req))) return NextResponse.json({ ...base, check: { ok: false, message: "This browser isn't linked to your clubs, so it uses the built-in writer." } });
   try {
     await completeJSON("Reply with JSON only.", 'Return {"ok": true}.', z.object({ ok: z.boolean() }));
     return NextResponse.json({ ...base, check: { ok: true } });

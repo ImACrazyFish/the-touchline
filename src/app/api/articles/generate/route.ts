@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { writeDemoArticle } from "@/lib/ai/demo-writer";
-import { aiEnabled, generateWithOpenAI } from "@/lib/ai/openai";
+import { generateWithOpenAI } from "@/lib/ai/openai";
 import type { GenerateArticleRequest } from "@/lib/ai/prompt";
-import { aiFallback, requireUser } from "@/lib/api";
+import { aiFallback, mayUseAI } from "@/lib/api";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
 export const maxDuration = 60;
@@ -23,9 +23,6 @@ const Body = z.object({
 });
 
 export async function POST(req: Request) {
-  const denied = await requireUser(req);
-  if (denied) return denied;
-
   let parsed: GenerateArticleRequest;
   try {
     parsed = Body.parse(await req.json()) as unknown as GenerateArticleRequest;
@@ -33,7 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "That event is missing some details." }, { status: 400 });
   }
 
-  if (!aiEnabled()) {
+  if (!(await mayUseAI(req))) {
     return NextResponse.json({ draft: writeDemoArticle(parsed), source: "demo" });
   }
 

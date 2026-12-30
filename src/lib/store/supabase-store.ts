@@ -71,7 +71,7 @@ async function all(page: (from: number, to: number) => PromiseLike<{ data: unkno
 
 async function currentUserId(): Promise<string> {
   const { data } = await getSupabase().auth.getSession();
-  if (!data.session) throw new Error("Please sign in again.");
+  if (!data.session) throw new Error("This browser isn't linked to your clubs any more. Reload the page.");
   return data.session.user.id;
 }
 
