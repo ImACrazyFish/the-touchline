@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { completeJSON } from "@/lib/ai/openai";
-import { aiFallback, mayUseAI, readJson } from "@/lib/api";
+import { aiFallback, mayUseAI, readJson, withoutAI } from "@/lib/api";
 import { PAPER_NAME, type PaperRequest } from "@/lib/newspaper/edition";
 import { DERBY_SYSTEM, FRONT_SYSTEM, paperPrompt, writeDemoDerby, writeDemoFront } from "@/lib/newspaper/writer";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
   if (body.kind === "derby") {
     const fallback = { report: writeDemoDerby(body.edition, body.derby) };
-    if (!(await mayUseAI(req))) return NextResponse.json({ ...fallback, source: "demo" });
+    if (!(await mayUseAI(req))) return withoutAI(fallback);
     try {
       const report = await completeJSON(DERBY_SYSTEM, paperPrompt(body), Piece);
       return NextResponse.json({ report: { ...report, publication: PAPER_NAME, category: "Match Report" }, source: "ai" });
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   }
 
   const fallback = writeDemoFront(body.edition);
-  if (!(await mayUseAI(req))) return NextResponse.json({ ...fallback, source: "demo" });
+  if (!(await mayUseAI(req))) return withoutAI(fallback);
   try {
     const { lead, lines } = await completeJSON(FRONT_SYSTEM, paperPrompt(body), Front);
     return NextResponse.json({ lead: { ...lead, publication: PAPER_NAME, category: "Feature" }, lines: { ...fallback.lines, ...lines }, source: "ai" });

@@ -1,6 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { aiEnabled, aiProblem } from "./ai/openai";
+import { aiEnabled, aiProblem, type AiProblem } from "./ai/openai";
 import { supabaseServerConfigured, userFromRequest } from "./supabase/server";
 
 /**
@@ -9,6 +9,12 @@ import { supabaseServerConfigured, userFromRequest } from "./supabase/server";
  */
 export async function mayUseAI(req: Request): Promise<boolean> {
   return aiEnabled() && (!supabaseServerConfigured() || (await userFromRequest(req)) !== null);
+}
+
+/** The answer when mayUseAI() says no. A linked browser should never get here, so it is told why. */
+export function withoutAI<T extends object>(fallback: T) {
+  const warning: AiProblem = { code: "not_linked", theirs: true, message: "The server couldn't confirm that this browser is linked to your clubs. Reload the page and try again." };
+  return NextResponse.json({ ...fallback, source: "demo", ...(aiEnabled() ? { warning } : {}) });
 }
 
 /**

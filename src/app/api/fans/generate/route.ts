@@ -3,7 +3,7 @@ import { z } from "zod";
 import { demoFanFeed } from "@/lib/ai/demo-media";
 import { FAN_SYSTEM, MOODS, PERSONAS, fanPrompt, type FanFeedRequest } from "@/lib/ai/media";
 import { completeJSON } from "@/lib/ai/openai";
-import { aiFallback, readJson, mayUseAI } from "@/lib/api";
+import { aiFallback, readJson, mayUseAI, withoutAI } from "@/lib/api";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
 export const maxDuration = 60;
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   body.count = Math.min(Math.max(body.count ?? 10, 4), 16);
   body.moods = (body.moods ?? []).filter((m) => MOODS.includes(m));
 
-  if (!(await mayUseAI(req))) return NextResponse.json({ posts: demoFanFeed(body), source: "demo" });
+  if (!(await mayUseAI(req))) return withoutAI({ posts: demoFanFeed(body) });
   try {
     const { posts } = await completeJSON(FAN_SYSTEM, fanPrompt(body), Out);
     return NextResponse.json({ posts: posts.sort((a, b) => a.minutesAgo - b.minutesAgo), source: "ai" });

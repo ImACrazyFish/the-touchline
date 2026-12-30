@@ -3,13 +3,14 @@ import { PlugZap } from "lucide-react";
 import { useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { Button } from "@/components/ui/button";
+import { getSupabase } from "@/lib/supabase/client";
 import { Badge, Panel, PanelHeader } from "@/components/ui/panel";
 
 interface Check { ok: boolean; code?: string; message?: string; theirs?: boolean }
 
 /** Which AI writes the stories, and a one-click test that the key really works. */
 export function AiPanel() {
-  const { status, session } = useTouchline();
+  const { status, session, unlinked } = useTouchline();
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const name = status.provider === "gemini" ? "Google Gemini" : status.provider === "openai" ? "OpenAI" : null;
@@ -18,7 +19,8 @@ export function AiPanel() {
     setBusy(true);
     setCheck(null);
     try {
-      const res = await fetch("/api/status?check=1", { headers: session ? { Authorization: `Bearer ${session.access_token}` } : {} });
+      const { data: now } = session ? await getSupabase().auth.getSession() : { data: { session: null } };
+      const res = await fetch("/api/status?check=1", { headers: now.session ? { Authorization: `Bearer ${now.session.access_token}` } : {} });
       const data = await res.json();
       setCheck(data.check ?? { ok: false, message: data.error ?? "No answer from the server." });
     } catch (err) {
@@ -37,6 +39,10 @@ export function AiPanel() {
             <p className="max-w-xl text-fog">Model: <span className="text-chalk">{status.model}</span>. If the AI fails, the built-in writer steps in so no story goes missing.</p>
             <Button variant="secondary" icon={<PlugZap className="size-4" />} loading={busy} onClick={test}>Test connection</Button>
           </div>
+        ) : unlinked ? (
+          <p className="max-w-2xl text-fog">
+            This browser isn&apos;t linked to your clubs, and the AI only writes for browsers that are. Open your private link here once and the AI takes over again. Your AI key has nothing to do with this.
+          </p>
         ) : (
           <p className="max-w-2xl text-fog">
             For free AI stories, create a key at aistudio.google.com/apikey and add it in Vercel as <code className="text-chalk">GEMINI_API_KEY</code>, then redeploy.

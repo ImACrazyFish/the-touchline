@@ -1,6 +1,6 @@
 "use client";
 import { shareRememberedFile } from "../fm-import/file-handle";
-import { getSupabase } from "../supabase/client";
+import { check, getSupabase } from "../supabase/client";
 import type { Save } from "../types";
 import { readBrowserDb, type BrowserDb } from "./local-store";
 import { eventRows, fromArticle, insertRows, insertSave, type Row } from "./supabase-store";
@@ -35,7 +35,12 @@ async function move(userId: string, onProgress: (text: string) => void): Promise
   const known = readMoved();
   const todo = db.saves.filter((s) => !s.isDemo && !known[s.id]?.done && (!known[s.id] || known[s.id].userId === userId));
   if (Object.values(known).some((k) => k.userId !== userId)) return result;
+  // A club synced while this browser wasn't linked may be in the database already. Moving it would show it
+  // twice, so it stays behind here; the next sync brings the one in the database up to date.
+  const there = todo.length ? (check(await getSupabase().from("saves").select("manager_name, imported_from").eq("user_id", userId)) as Row[]) : [];
+  const twin = (s: Save) => s.importedFrom?.clubUid != null && there.some((r) => r.imported_from?.game === s.importedFrom!.game && r.imported_from?.clubUid === s.importedFrom!.clubUid && r.manager_name === s.managerName);
   for (const [i, save] of todo.entries()) {
+    if (!known[save.id] && twin(save)) continue;
     onProgress(`Moving ${save.clubName} to your other clubs${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ""}`);
     const started = known[save.id]?.id;
     const id = crypto.randomUUID();
