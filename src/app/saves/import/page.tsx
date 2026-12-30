@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { EMPTY_SAVE, SaveForm } from "@/components/saves/save-form";
+import { describeFailures, useCareerSync } from "@/components/saves/use-career-sync";
 import { Button } from "@/components/ui/button";
 import { Crest } from "@/components/ui/crest";
 import { ClubCrest } from "@/components/ui/club-crest";
@@ -22,6 +23,7 @@ const ROUND: Record<string, string> = { third_round: "3rd round", fourth_round: 
 
 export default function ImportSavePage() {
   const { saves, importFmSave } = useTouchline();
+  const { importOthers } = useCareerSync();
   const toast = useToast();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -82,7 +84,13 @@ export default function ImportSavePage() {
       rememberNames(summary, inputForSave, names);
       const res = await importFmSave(summary, inputForSave, names, { intoSaveId: into, autoWrite, onProgress: setProgress });
       await rememberFile(res.save.id, handle.current);
-      const stories = res.stories ? ` The newsroom filed ${res.stories} ${res.stories === 1 ? "story" : "stories"}.${res.review ? ` Your ${res.review} Year in Review is ready.` : ""}` : "";
+      // The other managers in the file come along, so you can switch between their clubs.
+      const rest = file.current ? await importOthers(file.current, summary, res.save, { autoWrite, onProgress: setProgress }) : null;
+      if (rest?.failed.length) toast("error", describeFailures(rest));
+      const others = (rest?.addedClubs.length ?? 0) + (rest?.updated ?? 0);
+      const written = res.stories + (rest?.stories ?? 0);
+      const extra = others ? ` ${others} other ${others === 1 ? "club" : "clubs"} in this save came along: switch at the top of the page.` : "";
+      const stories = extra + (written ? ` The newsroom filed ${written} ${written === 1 ? "story" : "stories"}.${res.review ? ` Your ${res.review} Year in Review is ready.` : ""}` : "");
       toast("success", into
         ? `${res.save.name} is up to date: ${res.added} new ${res.added === 1 ? "event" : "events"}.${stories}`
         : `${res.save.clubName} imported with ${res.added} events and ${res.fixtures} upcoming fixtures.${stories}`);
@@ -104,7 +112,7 @@ export default function ImportSavePage() {
       <PageHeader
         kicker="Import"
         title="Import a Football Manager save"
-        description="Pick a .fm save from FM26 or FM27. Your club, results, fixtures, league table and top performers come straight into the newsroom."
+        description="Pick a .fm save from FM26 or FM27. Every manager's club, results, fixtures, league table and top performers come straight into the newsroom."
       />
 
       <Panel>
@@ -264,16 +272,16 @@ function WhoseCareer({ summary, file, busy, onPick }: { summary: FmSaveSummary; 
           <span className="block truncate text-sm font-semibold text-chalk">{c.clubName}</span>
           <span className="block truncate text-xs text-fog">{sub}</span>
         </span>
-        {active && <span className="ml-auto"><Badge tone="green">Importing</Badge></span>}
+        {active && <span className="ml-auto"><Badge tone="green">{humans.length > 1 ? "Opens first" : "Importing"}</Badge></span>}
       </button>
     );
   };
   return (
     <Panel>
-      <PanelHeader kicker={humans.length > 1 ? `${humans.length} human managers` : "Career"} title="Whose career is this?" />
+      <PanelHeader kicker={humans.length > 1 ? `${humans.length} human managers` : "Career"} title={humans.length > 1 ? "Clubs in this save" : "Whose career is this?"} />
       <div className="space-y-4 p-5">
         {humans.length > 1 && (
-          <p className="text-sm text-fog">This is a multiplayer save. Every manager gets their own Touchline: import it once for each of them.</p>
+          <p className="text-sm text-fog">This is a multiplayer save. All {humans.length} clubs are imported in one go, each with its own news, and you switch between them at the top of the page. Pick the one to open first.</p>
         )}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {humans.map((h) => choice(h, h.managerName ?? "Human manager"))}

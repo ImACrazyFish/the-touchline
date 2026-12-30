@@ -3,7 +3,7 @@ import type { FmSaveSummary } from "../fm-import/types";
 
 // Graphics packs (logos, stadium pictures) name their files by FM database ids, which are the
 // same in every save. The app shows clubs and competitions by name, so each import remembers the
-// ids behind the names it shows. They are kept with the account too; the pictures stay on this device.
+// ids behind the names it shows. They are kept in the database too; the pictures stay on this device.
 
 const KEY = "touchline:fm-ids";
 
@@ -28,7 +28,7 @@ export function idBook(): IdBook {
   return cache!;
 }
 
-/** Take over ids the account knows. What this browser imported itself wins. */
+/** Take over ids the database knows. What this browser imported itself wins. */
 export function mergeIdBook(other: Partial<IdBook> | null | undefined) {
   if (!other) return;
   const mine = idBook();

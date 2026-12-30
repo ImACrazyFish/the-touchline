@@ -23,10 +23,10 @@ function load(): NameBook {
   return { nations: {}, competitions: {} };
 }
 
-/** The name book of this browser, to keep with the account. */
+/** The name book of this browser, to keep in the database. */
 export const readNameBook = load;
 
-/** Take over names the account knows. What was typed in this browser wins. */
+/** Take over names the database knows. What was typed in this browser wins. */
 export function mergeNameBook(other: Partial<NameBook> | null | undefined) {
   if (!other) return;
   const mine = load();

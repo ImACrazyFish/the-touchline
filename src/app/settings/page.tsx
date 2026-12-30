@@ -5,6 +5,7 @@ import { useTouchline } from "@/components/providers/touchline";
 import { useToast } from "@/components/providers/toast";
 import { SaveForm } from "@/components/saves/save-form";
 import { AiPanel } from "@/components/settings/ai-panel";
+import { DevicePanel } from "@/components/settings/device-panel";
 import { GraphicsPanel } from "@/components/settings/graphics-panel";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ClubCrest } from "@/components/ui/club-crest";
@@ -70,6 +71,8 @@ export default function SettingsPage() {
           {saves.length === 0 && <li className="px-5 py-6 text-sm text-fog">No saves yet.</li>}
         </ul>
       </Panel>
+
+      <DevicePanel />
 
       <GraphicsPanel />
 

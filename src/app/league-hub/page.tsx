@@ -2,10 +2,10 @@
 import { Crown, UsersRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ShareLeague } from "@/components/hub/share-league";
-import { SyncLeague } from "@/components/hub/sync-league";
+import { Readers } from "@/components/hub/readers";
 import { useToast } from "@/components/providers/toast";
 import { useTouchline } from "@/components/providers/touchline";
+import { SyncWithFm } from "@/components/saves/fm-sync";
 import { ShareCardButton } from "@/components/share/share-card";
 import { ButtonLink } from "@/components/ui/button";
 import { ClubCrest } from "@/components/ui/club-crest";
@@ -52,7 +52,7 @@ export default function LeagueHubPage() {
     if (!member.save) return;
     if (member.id !== save!.id) {
       await selectSave(member.id);
-      toast("info", `You're now in ${member.managerName}'s Touchline. Switch back at the top of the menu.`);
+      toast("info", `You're now in ${member.managerName}'s Touchline. Switch back at the top of the page.`);
     }
     router.push(article ? `/newsroom/${article.id}` : "/");
   }
@@ -63,14 +63,14 @@ export default function LeagueHubPage() {
         kicker="Multiplayer"
         title="League hub"
         description="Every human manager in your multiplayer save on one page: each other's headlines, the head-to-heads and the race for manager of the month."
-        actions={<SyncLeague onDone={() => setVersion((v) => v + 1)} />}
+        actions={<SyncWithFm onDone={() => setVersion((v) => v + 1)} />}
       />
       {members.length < 2 ? (
         <div className="border border-line bg-panel">
           <EmptyState
             icon={<UsersRound className="size-5" />}
             title="Just you so far"
-            body={save.importedFrom ? "Press Sync all managers. If your .fm save has more human managers, they are all added here." : "The league hub fills itself from a multiplayer .fm save. Import one to begin."}
+            body={save.importedFrom ? "Press Sync with FM. If your .fm save has more human managers, they are all added here." : "The league hub fills itself from a multiplayer .fm save. Import one to begin."}
             action={save.importedFrom ? undefined : <ButtonLink href="/saves/import">Import .fm save</ButtonLink>}
           />
         </div>
@@ -82,10 +82,10 @@ export default function LeagueHubPage() {
             <p className="border-l-2 border-draw pl-3 text-sm text-fog">
               {missing.length > 0 && <>{missing.map((m) => m.managerName).join(" and ")} {missing.length === 1 ? "isn't" : "aren't"} imported yet, so {missing.length === 1 ? "that manager has" : "those managers have"} no headlines here. </>}
               {behind.length > 0 && <>{behind.map((m) => m.managerName).join(" and ")} {behind.length === 1 ? "is" : "are"} behind the latest in-game date. </>}
-              {canEdit && "Sync all managers to bring everyone level."}
+              {canEdit && "Sync with FM to bring everyone level."}
             </p>
           )}
-          <ShareLeague members={members} />
+          <Readers />
           <Managers members={members} matches={matches} onOpen={open} />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <Headlines members={members} data={data} onOpen={open} />

@@ -39,7 +39,7 @@ export interface Save {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
-  leagueId?: string; // shared with the members of this league (accounts only)
+  leagueId?: string; // people who once joined this league can read it (database only)
   shared?: boolean; // someone else's save, shared with you: read only
 }
 
