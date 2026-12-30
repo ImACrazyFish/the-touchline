@@ -10,7 +10,7 @@ interface GraphicsCtx {
   version: number; // bumps whenever the folder changes, so pictures load again
   connect(): Promise<boolean>;
   regrant(): Promise<void>;
-  pickFiles(files: FileList): void;
+  pickFiles(files: FileList): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -34,7 +34,7 @@ export function GraphicsProvider({ children }: { children: ReactNode }) {
       return ok;
     },
     async regrant() { changed(await regrantFolder()); },
-    pickFiles(files) { loadPickedFiles(files); changed("ready"); },
+    async pickFiles(files) { await loadPickedFiles(files); changed("ready"); },
     async disconnect() { await forgetFolder(); changed("none"); },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

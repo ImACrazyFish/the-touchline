@@ -62,7 +62,7 @@ export function GraphicsPanel() {
             className="hidden"
             webkitdirectory=""
             multiple
-            onChange={(e) => { if (e.target.files?.length) { pickFiles(e.target.files); toast("success", "Graphics loaded for this visit."); } }}
+            onChange={async (e) => { if (e.target.files?.length) { await pickFiles(e.target.files); toast("success", "Graphics loaded for this visit."); } }}
           />
         </div>
         {state === "needs-permission" && <p className="text-xs text-mist">The browser needs a click to read the folder again this visit.</p>}
