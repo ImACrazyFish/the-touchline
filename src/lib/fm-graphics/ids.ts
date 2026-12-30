@@ -15,6 +15,19 @@ export interface IdBook {
 
 let cache: IdBook | null = null;
 
+// Pictures re-render when the book changes (an import, or ids arriving from the database).
+let revision = 0;
+const listeners = new Set<() => void>();
+function changed() {
+  revision++;
+  for (const l of listeners) l();
+}
+export const idBookRevision = () => revision;
+export function onIdBookChange(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export function idBook(): IdBook {
   if (cache) return cache;
   const empty: IdBook = { clubs: {}, competitions: {}, nations: {} };
@@ -36,6 +49,7 @@ export function mergeIdBook(other: Partial<IdBook> | null | undefined) {
     clubs: { ...other.clubs, ...mine.clubs }, competitions: { ...other.competitions, ...mine.competitions }, nations: { ...other.nations, ...mine.nations },
   };
   try { window.localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* storage full or blocked */ }
+  changed();
 }
 
 /**
@@ -56,4 +70,5 @@ export function rememberIds(s: FmSaveSummary, competitionNames: Record<string, s
   if (country?.trim() && s.names?.nationDbId != null) book.nations[country.trim()] = s.names.nationDbId;
   cache = book;
   try { window.localStorage.setItem(KEY, JSON.stringify(book)); } catch { /* storage full or blocked */ }
+  changed();
 }

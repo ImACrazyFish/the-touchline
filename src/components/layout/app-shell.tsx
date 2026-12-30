@@ -1,8 +1,9 @@
 "use client";
-import { FlaskConical, Link2Off, Menu, PenOff, PlusCircle, X } from "lucide-react";
+import { FlaskConical, ImageIcon, Link2Off, Menu, PenOff, PlusCircle, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useGraphics } from "@/components/providers/graphics";
 import { useTouchline } from "@/components/providers/touchline";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState, Skeleton } from "@/components/ui/panel";
@@ -64,6 +65,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
+      <GraphicsPaused />
+
       {ready && !loadError && <ClubBar />}
 
       <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-10">
@@ -106,6 +109,23 @@ function LoadingState({ moving }: { moving: string | null }) {
       <div className="grid gap-6 md:grid-cols-3">
         <Skeleton className="h-40" /><Skeleton className="h-40" /><Skeleton className="h-40" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Chrome forgets the graphics folder permission between visits unless "Allow on every visit" was
+ * picked. It can only be asked again from a click, so offer that click on every page.
+ */
+function GraphicsPaused() {
+  const { state, regrant } = useGraphics();
+  if (state !== "needs-permission") return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-pitch-700/60 bg-pitch-900/60 px-4 py-2 text-xs text-pitch-100 md:px-8" role="status">
+      <ImageIcon className="size-3.5 shrink-0 text-pitch-300" />
+      <span>Your FM logos and stadium pictures are paused: the browser wants your OK to read the graphics folder again.</span>
+      <button onClick={() => void regrant()} className="font-semibold underline underline-offset-2 hover:text-chalk">Show them</button>
+      <span className="text-pitch-300/80">Pick &quot;Allow on every visit&quot; so it stays on.</span>
     </div>
   );
 }
