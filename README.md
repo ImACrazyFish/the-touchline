@@ -95,7 +95,7 @@ supabase/migrations/      database schema with RLS
 
 **League hub.** `/league-hub` links the saves that came from one multiplayer `.fm` file (`lib/league-hub.ts`). "Sync with FM" reads the file once and imports or updates every human manager.
 
-**Headline cards.** `lib/share-card.ts` draws a story as a 1080x1080 PNG in the browser, to copy, download or share.
+**Share images.** `lib/share-card.ts` draws any story as a PNG in the browser, to copy, download or share: a poster, a match card, a transfer card or a newspaper front page, in square, portrait, phone story or whole-article size. It uses your own FM logos and stadium pictures when that folder is connected, or a picture you add. No AI image model is involved, so it costs nothing.
 
 **Facts are locked.** The prompt marks scores, scorers, fees and dates as fixed, and tells the model not to name scorers when none were given.
 
