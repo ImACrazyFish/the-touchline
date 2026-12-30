@@ -52,6 +52,8 @@ interface TouchlineState {
   unlinked: boolean;
   /** Set while this browser's own saves are being moved to the database. */
   moving: string | null;
+  /** Why the last story came from the built-in writer although the AI is on. Clears when the AI writes again. */
+  aiIssue: string | null;
   /** Why the saves could not be loaded or moved. Stays on screen, so an empty app never looks like lost saves. */
   loadError: string | null;
   /** False for a career someone shared with you: read along, but nothing to write, sync or edit. */
@@ -265,7 +267,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
 
   /** POST to one of our AI routes, with this browser's token when there is a database. */
   const lastAiCall = useRef(0);
-  const warned = useRef(new Set<string>());
+  const [aiIssue, setAiIssue] = useState<string | null>(null);
   const aiPost = useCallback(async <T,>(path: string, body: unknown): Promise<T> => {
     // On Gemini's free tier, space the calls out so a sync of 15 stories stays inside the limit.
     if (status.provider === "gemini") {
@@ -273,23 +275,33 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       lastAiCall.current = Math.max(Date.now(), lastAiCall.current + GEMINI_GAP_MS);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (userId) {
-      // Ask each time: a long sync can outlive the token it started with.
-      const { data } = await getSupabase().auth.getSession();
-      if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
+    type Answer = { error?: string; source?: "ai" | "demo"; warning?: { code: string; message: string } };
+    const send = async (renew = false): Promise<Answer> => {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (userId) {
+        // Ask each time: a long sync can outlive the token it started with.
+        const { auth } = getSupabase();
+        const { data } = await (renew ? auth.refreshSession() : auth.getSession());
+        if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
+      }
+      const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+      const answer = (await res.json().catch(() => ({}))) as Answer;
+      if (!res.ok) throw new Error(answer.error ?? `The server didn't write the story (error ${res.status}). Please try again.`);
+      return answer;
+    };
+    try {
+      let answer = await send();
+      // The server didn't recognise this browser: renew its pass, once.
+      if (userId && answer.warning?.code === "not_linked") answer = await send(true);
+      // The built-in writer stepped in for the AI: keep saying why until the AI writes again.
+      if (answer.source === "ai") setAiIssue(null);
+      else if (answer.warning && userId) setAiIssue(answer.warning.message);
+      return answer as T;
+    } catch (err) {
+      if (status.ai) setAiIssue((err as Error).message);
+      throw err;
     }
-    const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
-    // The AI failed and the built-in writer stepped in: say why, once per reason.
-    const w = (data as { warning?: { code: string; message: string } }).warning;
-    if (w && !warned.current.has(w.code)) {
-      warned.current.add(w.code);
-      toast("error", `AI writing unavailable, so the built-in writer was used. ${w.message}`);
-    }
-    return data as T;
-  }, [status.provider, userId, toast]);
+  }, [status.provider, status.ai, userId]);
 
   /** Written documentary chapters dated up to `date`, oldest first: the save's long-term memory. */
   const chaptersBefore = (target: Save, history: SaveEvent[], arts: Article[], date: string) =>
@@ -459,6 +471,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
     session,
     unlinked,
     moving,
+    aiIssue,
     loadError,
     canEdit: Boolean(save && !save.shared),
     refreshSaves,

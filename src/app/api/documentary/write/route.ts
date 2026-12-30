@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { completeJSON } from "@/lib/ai/openai";
-import { aiFallback, readJson, mayUseAI } from "@/lib/api";
+import { aiFallback, readJson, mayUseAI, withoutAI } from "@/lib/api";
 import { CHAPTER_SYSTEM, RIVALRY_SYSTEM, docPrompt, writeDemoChapter, writeDemoRivalry, type DocWriteRequest } from "@/lib/documentary/writer";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
 
   if (!(await mayUseAI(req))) {
     const draft = body.kind === "chapter" ? writeDemoChapter(body) : writeDemoRivalry(body);
-    return NextResponse.json({ draft, source: "demo" });
+    return withoutAI({ draft });
   }
   try {
     const draft = await completeJSON(body.kind === "chapter" ? CHAPTER_SYSTEM : RIVALRY_SYSTEM, docPrompt(body), Draft);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { completeJSON } from "@/lib/ai/openai";
-import { aiFallback, readJson, mayUseAI } from "@/lib/api";
+import { aiFallback, readJson, mayUseAI, withoutAI } from "@/lib/api";
 import { REVIEW_SYSTEM, reviewPrompt, writeDemoReview, type ReviewWriteRequest } from "@/lib/review/review-writer";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const body = await readJson<ReviewWriteRequest>(req);
   if (!body?.save || !body.review?.record || !body.context) return NextResponse.json({ error: "That season has nothing to review yet." }, { status: 400 });
 
-  if (!(await mayUseAI(req))) return NextResponse.json({ ...writeDemoReview(body), source: "demo" });
+  if (!(await mayUseAI(req))) return withoutAI(writeDemoReview(body));
   try {
     const out = await completeJSON(REVIEW_SYSTEM, reviewPrompt(body), Out);
     return NextResponse.json({ ...out, source: "ai" });

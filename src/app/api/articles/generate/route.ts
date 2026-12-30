@@ -3,7 +3,7 @@ import { z } from "zod";
 import { writeDemoArticle } from "@/lib/ai/demo-writer";
 import { generateWithOpenAI } from "@/lib/ai/openai";
 import type { GenerateArticleRequest } from "@/lib/ai/prompt";
-import { aiFallback, mayUseAI } from "@/lib/api";
+import { aiFallback, mayUseAI, withoutAI } from "@/lib/api";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
 export const maxDuration = 60;
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   }
 
   if (!(await mayUseAI(req))) {
-    return NextResponse.json({ draft: writeDemoArticle(parsed), source: "demo" });
+    return withoutAI({ draft: writeDemoArticle(parsed) });
   }
 
   try {

@@ -1,5 +1,6 @@
 "use client";
-import { FlaskConical, Link2Off, Menu, PlusCircle, X } from "lucide-react";
+import { FlaskConical, Link2Off, Menu, PenOff, PlusCircle, X } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useTouchline } from "@/components/providers/touchline";
@@ -10,7 +11,7 @@ import { Logo } from "./logo";
 import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { ready, unlinked, save, mode, status, moving, loadError } = useTouchline();
+  const { ready, unlinked, save, mode, status, moving, loadError, aiIssue } = useTouchline();
   const [drawer, setDrawer] = useState(false);
   const path = usePathname();
 
@@ -42,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link2Off className="mt-0.5 size-3.5 shrink-0 text-draw" />
           <span>
             <strong className="font-semibold">This browser isn&apos;t linked to your clubs.</strong>{" "}
-            You see only what this browser keeps itself. Your clubs and stories are safe: open your private link here once. You find it under My Save Settings on a device that shows your clubs.
+            You see only what this browser keeps itself, which may be an old copy, and the AI doesn&apos;t write here. Your clubs and stories are safe: open your private link here once. You find it under My Save Settings on a device that shows your clubs.
           </span>
         </div>
       ) : (mode === "demo" || !status.ai) && (
@@ -53,6 +54,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             {mode === "demo" ? "Saves are stored in this browser and use fictional sample data. " : ""}
             {!status.ai ? "Stories are written by the built-in writer until an AI key (GEMINI_API_KEY, free, or OPENAI_API_KEY) is added." : `AI stories are live${status.provider === "gemini" ? " (Google Gemini)" : ""}.`}
           </span>
+        </div>
+      )}
+
+      {aiIssue && (
+        <div className="flex items-start gap-2 border-b border-draw/40 bg-draw/5 px-4 py-2 text-xs text-chalk md:px-8" role="status">
+          <PenOff className="mt-0.5 size-3.5 shrink-0 text-draw" />
+          <span><strong className="font-semibold">The AI didn&apos;t write your last story, the built-in writer did.</strong> {aiIssue} <Link href="/settings" className="underline underline-offset-2 hover:text-pitch-200">Test the connection</Link></span>
         </div>
       )}
 
