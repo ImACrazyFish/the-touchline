@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ArticleAngle } from "@/lib/ai/prompt";
 import { buildTable } from "@/lib/demo-data";
 import { writeDemoArticle } from "@/lib/ai/demo-writer";
+import { storyExcerpt } from "@/lib/ai/story-craft";
 import { cupWinEvent, matchSpecial, shootoutKey, unsettledFinals, type Special } from "@/lib/moments";
 import { buildPeriodReport } from "@/lib/period";
 import { buildStoryContext } from "@/lib/memory";
@@ -107,7 +108,7 @@ interface TouchlineState {
   updateArticle(id: string, patch: Partial<Article>): Promise<void>;
   /** Can this story be rewritten by the AI from its event? (Chapters and reviews have their own writers.) */
   canRewrite(article: Article): boolean;
-  /** Rewrite a built-in-writer story with the AI. Resolves false when the AI wasn't available. */
+  /** Rewrite a story with the AI, from the same event. Resolves false when the AI wasn't available. */
   rewriteWithAI(article: Article): Promise<boolean>;
   deleteArticle(id: string): Promise<void>;
   resetDemo(): Promise<void>;
@@ -310,10 +311,12 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       return !ev || ev.date <= date;
     });
 
-  const contextFor = (incoming: Partial<SaveEvent>) => {
+  /** `skip` leaves out a story that is about to be replaced, and other drafts on the same event never count as earlier stories. */
+  const contextFor = (incoming: Partial<SaveEvent>, skip?: string) => {
     const date = incoming.date ?? save!.currentDate;
     return buildStoryContext(save!, events.filter((e) => e.id !== incoming.id && e.date <= date), incoming, {
       upcoming: fixtures, later: events.filter((e) => e.date > date), chapters: chaptersBefore(save!, events, articles, date),
+      articles: articles.filter((a) => a.id !== skip && !(incoming.id && a.eventId === incoming.id)),
     });
   };
 
@@ -348,10 +351,12 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       ...injuries.map((event) => ({ event, angle: "news" as const })),
       ...roundUp.map((event) => ({ event, angle: "analysis" as const })),
     ];
+    // Oldest first, so each story can pick up what the one before it started.
+    jobs.sort((a, b) => a.event.date.localeCompare(b.event.date));
     // A match counts towards its own form and streak ("now unbeaten in five").
     const arts = await store.listArticles(target.id);
     const ctx = (e: SaveEvent) => buildStoryContext(target, history.filter((h) => (h.id !== e.id || e.type === "match_result") && h.date <= e.date), e, {
-      upcoming, later: history.filter((h) => h.date > e.date), chapters: chaptersBefore(target, history, arts, e.date),
+      upcoming, later: history.filter((h) => h.date > e.date), chapters: chaptersBefore(target, history, arts, e.date), articles: arts,
     });
     let written = 0;
     for (const [i, { event, angle, special }] of jobs.entries()) {
@@ -366,7 +371,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
         out = { draft: writeDemoArticle(req), source: "demo" };
       }
       try {
-        await store.addArticle(target.id, { ...out.draft, eventId: event.id, publishedAt: event.date, source: out.source });
+        arts.push(await store.addArticle(target.id, { ...out.draft, eventId: event.id, publishedAt: event.date, source: out.source }));
         written++;
       } catch { /* one failed save must not stop the rest */ }
     }
@@ -403,7 +408,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       ]);
     }
     const ev = await store.addEvent(target.id, input);
-    const ctx = buildStoryContext(target, history.filter((h) => h.date <= ev.date && h.id !== old?.id), ev);
+    const ctx = buildStoryContext(target, history.filter((h) => h.date <= ev.date && h.id !== old?.id), ev, { articles: await store.listArticles(target.id) });
     onProgress?.(`Writing the ${review.label} Year in Review`);
     let written = 0;
     try {
@@ -561,7 +566,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       };
       const { posts, source } = await aiPost<{ posts: FanPost[]; source: "ai" | "demo" }>("/api/fans/generate", {
         save, context: contextFor(topic), topic, count: 8,
-        article: { headline: article.headline, subheadline: article.subheadline, publication: article.publication },
+        article: { headline: article.headline, subheadline: article.subheadline, publication: article.publication, excerpt: storyExcerpt(article.body) },
       });
       const feed = await store.addFanFeed(save.id, { eventId: article.eventId, topic: topic.title, posts, source });
       if (existing) await store.deleteFanFeed(existing.id).catch(() => undefined);
@@ -646,7 +651,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       const facts = chapterFacts(save, plan, history);
       const previous = previousChapters(chapterPlans(save, history), history, arts, plan.from);
       const date = plan.complete ? plan.to : save.currentDate;
-      const context = buildStoryContext(save, history.filter((e) => e.date <= date), { date, players: plan.scorers.map((s) => s.name), clubs: [] }, { chapters: previous });
+      const context = buildStoryContext(save, history.filter((e) => e.date <= date), { date, players: plan.scorers.map((s) => s.name), clubs: [] }, { chapters: previous, articles: arts.filter((a) => !old || a.eventId !== old.id) });
       const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/documentary/write", {
         kind: "chapter", save, chapter: { ...plan, events: [] }, facts, previous, context, variant,
       });
@@ -750,7 +755,7 @@ export function TouchlineProvider({ children }: { children: ReactNode }) {
       } else if (event.type === "signing" || event.type === "sale" || event.type === "transfer_rumour") angle = "transfer";
       else if (event.type === "injury") angle = "news";
       const { draft, source } = await aiPost<{ draft: ArticleDraft; source: Article["source"] }>("/api/articles/generate", {
-        save, event, context: contextFor(event), angle, variant: 0, special: special ?? undefined,
+        save, event, context: contextFor(event, article.id), angle, variant: article.source === "ai" ? 1 : 0, special: special ?? undefined,
       });
       if (source !== "ai") return false;
       const a = await store.updateArticle(article.id, { ...draft, source: "ai" });

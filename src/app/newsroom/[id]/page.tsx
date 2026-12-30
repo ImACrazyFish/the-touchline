@@ -18,7 +18,7 @@ import { playerHref, playerIndex } from "@/lib/players";
 
 export default function ArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { save, articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI, canEdit } = useTouchline();
+  const { save, articles, events, updateArticle, deleteArticle, canRewrite, rewriteWithAI, canEdit, status } = useTouchline();
   const toast = useToast();
   const router = useRouter();
   const a = articles.find((x) => x.id === id);
@@ -57,13 +57,13 @@ export default function ArticlePage({ params }: { params: Promise<{ id: string }
               {a.favourite ? "Favourite" : "Mark favourite"}
             </Button>}
             {!editing && <ShareCardButton article={a} />}
-            {canEdit && a.source === "demo" && !editing && canRewrite(a) && (
+            {canEdit && (a.source === "demo" || status.ai) && !editing && canRewrite(a) && (
               <Button variant="ghost" loading={rewriting} icon={<Sparkles className="size-4" />} onClick={async () => {
                 setRewriting(true);
                 try {
                   if (await rewriteWithAI(a)) toast("success", "Rewritten by the AI.");
                 } catch (err) { toast("error", (err as Error).message); } finally { setRewriting(false); }
-              }}>Rewrite with AI</Button>
+              }}>{a.source === "ai" ? "Write a new version" : "Rewrite with AI"}</Button>
             )}
             {!canEdit ? null : editing ? (
               <Button icon={<Check className="size-4" />} onClick={async () => {

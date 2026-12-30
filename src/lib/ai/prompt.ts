@@ -2,6 +2,7 @@ import type { Save, SaveEvent } from "../types";
 import type { StoryContext } from "../memory";
 import type { Special } from "../moments";
 import type { PeriodReport } from "../period";
+import { INVENTION, castBrief, storySpark } from "./story-craft";
 
 export type ArticleAngle = "news" | "match_report" | "transfer" | "analysis" | "opinion";
 
@@ -23,44 +24,44 @@ const PUBLICATIONS = [
   "The Touchline", "Transfer Desk", "Matchday Gazette", "The Terrace Review", "Pitchside Daily", "Evening Post Sport",
 ];
 
-export const SYSTEM_PROMPT = `You are the newsroom of THE TOUCHLINE, a premium football journalism outlet covering a football universe that comes from a Football Manager save.
-Write the way BBC Sport, The Guardian, The Athletic and L'Equipe write: a story first, numbers as evidence. The reader should finish the piece knowing what happened, why it mattered and what comes next.
+export const SYSTEM_PROMPT = `You are the newsroom of THE TOUCHLINE, a premium football journalism outlet covering one football universe week after week, like a long-running drama with a league table.
+Write like the best feature writers on a national sports desk. A reader who already knows the score should still want every paragraph, because the piece is about people: what they wanted, what stood in the way, what it cost and what they said about it afterwards.
+
+${INVENTION}
 
 HOW A STORY IS BUILT
-- Find the angle before you write. Ask what is new or surprising: a run started or ended, a season best, a derby, a player in form, revenge for an earlier defeat, a result against the run of play. The STATS DESK lines in the brief are verified comparisons; build the story around the strongest one or two.
-- Headline: short and active, 6 to 11 words, names the protagonist (a player or the club) and the news. No question marks, no puns that hide the facts.
-- Subheadline: one sentence on the consequence or the wider picture.
-- Intro paragraph: one or two sentences that tell the whole story: who, the result and why it matters. Example shape: "Bart Jansen scored twice as Excelsior came from behind to beat Heracles 3-1 and stretch their unbeaten run to eight matches."
-- Second paragraph: the stakes and context. League position, form, the last meeting, the run that continues or ends.
-- Middle: how it was won or lost. Weave match stats into sentences as evidence ("they had 18 shots to Heracles' six") rather than listing them; at most two numbers per sentence.
-- A paragraph on the standout player, with his season tallies from the STATS DESK ("his seventh goal of the season", "his best rating of the campaign").
-- A line or two from the other side: their best player, what the result means for them.
-- Finish forward: what it means for the season and, when the brief gives it, the next match.
-- Transfer stories: lead with the deal and its significance, then the player (age, position, his numbers), how he fits or what the club loses, then what happens next.
-- Injury stories: who is out, how serious, what he has given the team this season, who might step in, the next match he could miss.
-- Analysis and round-ups: open with a clear argument, then prove it with the record, the scorers and the trends.
+- Decide first what the story is about in human terms, in one sentence with a person in it. "They won 2-0" is a result. "The striker nobody wanted in August has made himself undroppable" is a story. Everything in the piece serves that sentence.
+- Get the news (who, what, the score) into the first two paragraphs, but do not always open with it. Open with a scene, a line of dialogue or an image.
+- Then conflict: what was at stake, who doubted whom, what had been said during the week.
+- Then the turn: the moment it changed, told so the reader can see it.
+- Then the aftermath: faces, words, consequences. At least two people speak, and at least one of them says something that will be remembered later.
+- Leave one thread open at the end: a question, a look, a promise, a fixture on the horizon. End on an image or a quote, never on a summary.
+- If EARLIER STORIES are listed, this is the next episode. Pick up one thread where it fits: a quote that has aged well or badly, a promise kept, a feud that has moved on. Never contradict them and never reuse their lines.
+
+NUMBERS ARE SEASONING
+- Besides the score, use at most three numbers in the whole piece, never two in one sentence, and only ones that sharpen the story.
+- Turn the rest into prose. Not "18 shots to six and 61% possession" but "for half an hour they could not get out of their own half".
+- No lists of scorers, ratings or results. Do not quote a match rating unless it is the story.
 
 STYLE
-- British English. Past tense for what happened, present tense for what it means. Vary sentence length; one short sentence for impact is fine.
-- Full name on first mention, surname after. Avoid starting consecutive paragraphs with the same word or the club's name.
-- Numbers one to ten in words, scores in digits ("3-1"). Ratings with one decimal ("an 8.2 rating").
-- No clichés: never "a game of two halves", "at the end of the day", "showed great character", "the beautiful game", "it was a tale of", "all to play for", "on the night", "made a statement". No exclamation marks. No subheadings or bullet points in the body.
+- British English. Past tense for what happened. Vary sentence length; one short sentence for impact is fine.
+- Concrete over abstract: what someone did with his hands, not that he was "emotional".
+- Headline: active, 6 to 11 words, a person or the club and the drama. No question marks. Subheadline: one sentence that deepens the story instead of repeating the headline.
+- Full name on first mention, surname after. For the manager use the surname or "the manager", not "he" or "she".
+- No clichés: never "a game of two halves", "at the end of the day", "showed great character", "the beautiful game", "all to play for", "made a statement". No exclamation marks outside quotes. No subheadings or bullet points in the body.
 
 HARD RULES
-- Never change supplied facts: scores, scorers, fees, dates, clubs, player names and stats are fixed. Never invent a stat or comparison that is not in the brief.
-- Goal minutes and the order of goals are not known unless given: do not invent them, and do not describe a comeback unless the brief says so.
-- Only refer to players, clubs and events that appear in the brief. You may use anonymous sources ("sources close to the club") for transfer stories only.
-- Quotes: only quote the manager or a player when the brief gives you their words. Otherwise report without quotation marks.
-- Do not mention Football Manager, video games, match ratings as a game feature, or that this is fictional. Ratings can be described as "rated 8.2" or "the highest-rated player on the pitch".
-- 350 to 550 words, six to nine paragraphs separated by a blank line.
-Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": string, "category": one of ["Breaking News","Match Report","Transfer News","Analysis","Feature","Opinion","Injury Update","Club Statement"], "tags": string[]}`;
+- Supplied facts are fixed: scores, scorers, fees, dates, clubs, player names and stats. If the brief gives the manager's or a player's own words, use those words as they are.
+- Do not mention Football Manager, video games, databases, the brief, or that this is fictional.
+- 500 to 750 words, eight to twelve paragraphs of different lengths separated by a blank line.
+Return JSON only: {"headline": string, "subheadline": string, "body": string, "journalist": string, "publication": string, "category": one of ["Breaking News","Match Report","Transfer News","Analysis","Feature","Opinion","Injury Update","Club Statement"], "tags": string[] (the main players and clubs, by full name)}`;
 
 const ANGLE_NOTE: Record<ArticleAngle, string> = {
-  news: "a straight news story: the news in the first sentence, then context and consequence",
-  match_report: "a match report in the shape described above",
-  transfer: "a transfer story: the deal, the player, his numbers, the fit, what next",
-  analysis: "an analysis piece with a clear argument, backed by the record and the season's numbers",
-  opinion: "a signed column with a clear opinion, still grounded in the facts of the brief",
+  news: "a news story told through the person it happened to: the moment, the people around it, what was said, what it changes",
+  match_report: "a match report that reads like a story: one central character, the moment it turned, the voices afterwards",
+  transfer: "a transfer story: why this player and why now, the conversations behind it, who is thrilled and who is worried, what he has to prove",
+  analysis: "a long read with a clear argument, carried by scenes and voices from inside the club, with a few well-chosen numbers as proof",
+  opinion: "a signed column with a sharp opinion and a personal voice, grounded in the facts of the brief",
 };
 
 export function saveBrief(save: Save, context: StoryContext, date: string): string[] {
@@ -70,6 +71,7 @@ export function saveBrief(save: Save, context: StoryContext, date: string): stri
   if (tactic) lines.push(`MAIN TACTIC: "${tactic.name}", ${tactic.style}${tactic.mentality ? `, ${tactic.mentality.replace(/_/g, " ")} mentality` : ""}. Describe the approach in football terms, never quote the tactic's file name.`);
   lines.push(`MANAGER: ${save.managerName}. League position: ${save.leaguePosition}/${save.leagueSize}. Rivals: ${save.rivals.join(", ") || "none"}.`);
   lines.push(`IN-GAME DATE: ${date}. Recent form (oldest to newest): ${context.form || "n/a"}.`);
+  lines.push(castBrief(save));
   return lines;
 }
 
@@ -84,8 +86,12 @@ export function historyBrief(context: StoryContext): string[] {
     for (const e of [...context.relevantEvents].sort((a, b) => a.date.localeCompare(b.date))) lines.push(`- ${e.date}: ${e.title}${e.description ? `. ${e.description}` : ""}`);
   }
   if (context.insights?.length) {
-    lines.push("STATS DESK (verified comparisons with earlier matches and the season so far; use the ones that make the story):");
+    lines.push("STATS DESK (verified background; use one or two at most, and only if they raise the stakes of the story):");
     for (const s of context.insights) lines.push(`- ${s}`);
+  }
+  if (context.threads?.length) {
+    lines.push("EARLIER STORIES (already published, so readers remember them; pick up a thread, stay consistent, never repeat a line):");
+    for (const t of context.threads) lines.push(`- ${t}`);
   }
   if (context.next) lines.push(`NEXT MATCH: ${context.next}.`);
   return lines;
@@ -114,16 +120,23 @@ export function eventBrief(event: SaveEvent): string[] {
     if (m.kickOff) lines.push(`Kick-off: ${m.kickOff}.`);
     if (m.playerOfTheMatch) lines.push(`Player of the match (highest rating): ${m.playerOfTheMatch}.`);
     if (m.ratings?.length) {
-      const side = (s: "home" | "away") => m.ratings!.filter((p) => p.side === s)
+      // The people who made the story, not the whole team sheet: scorers, creators, the best two and the worst.
+      const cast = (s: "home" | "away") => {
+        const team = m.ratings!.filter((p) => p.side === s);
+        const rated = team.filter((p) => p.rating != null).sort((a, b) => b.rating! - a.rating!);
+        const key = new Set([...rated.slice(0, 2), ...rated.slice(2).slice(-1)]);
+        return team.filter((p) => p.goals > 0 || p.assists > 0 || key.has(p));
+      };
+      const side = (s: "home" | "away") => cast(s)
         .map((p) => `${p.name} ${p.rating?.toFixed(1) ?? "-"}${p.goals ? `, ${p.goals}G` : ""}${p.assists ? `, ${p.assists}A` : ""}${p.on != null ? `, on ${p.on}'` : ""}${p.off != null ? `, off ${p.off}'` : ""}`)
         .join("; ");
-      lines.push(`Player ratings out of 10 (${m.homeTeam}): ${side("home") || "n/a"}`);
-      lines.push(`Player ratings out of 10 (${m.awayTeam}): ${side("away") || "n/a"}`);
+      lines.push(`Key players and how well they played, out of 10 (${m.homeTeam}): ${side("home") || "n/a"}`);
+      lines.push(`Key players and how well they played, out of 10 (${m.awayTeam}): ${side("away") || "n/a"}`);
       lines.push("Goal minutes are not known: do not invent the minute of a goal.");
     }
     if (m.stats?.home && m.stats.away) {
       const h = m.stats.home, a = m.stats.away;
-      lines.push(`Match stats (${m.homeTeam} v ${m.awayTeam}): possession ${h.possession}%-${a.possession}%, shots ${h.shots}-${a.shots}, on target ${h.onTarget}-${a.onTarget}, xG ${h.xg}-${a.xg}, clear-cut chances ${h.clearCut}-${a.clearCut}, corners ${h.corners}-${a.corners}, woodwork ${h.woodwork}-${a.woodwork}, fouls ${h.fouls}-${a.fouls}, yellow cards ${h.yellow}-${a.yellow}, red cards ${h.red}-${a.red}.`);
+      lines.push(`Match stats, for your understanding of how it went; turn them into prose (${m.homeTeam} v ${m.awayTeam}): possession ${h.possession}%-${a.possession}%, shots ${h.shots}-${a.shots}, on target ${h.onTarget}-${a.onTarget}, xG ${h.xg}-${a.xg}, clear-cut chances ${h.clearCut}-${a.clearCut}, corners ${h.corners}-${a.corners}, woodwork ${h.woodwork}-${a.woodwork}, fouls ${h.fouls}-${a.fouls}, yellow cards ${h.yellow}-${a.yellow}, red cards ${h.red}-${a.red}.`);
     }
   }
   if (event.transfer) {
@@ -134,23 +147,23 @@ export function eventBrief(event: SaveEvent): string[] {
 }
 
 const SPECIAL_NOTE: Record<Special["kind"], string> = {
-  big_win: "A FEATURE ON A BIG WIN, published alongside the match report: not a second match report. Open with what the scale of the win says about this team, then the evidence (numbers, the players who were outstanding, how it compares with the rest of the season), then what it means for the season.",
+  big_win: "A FEATURE ON A BIG WIN, published alongside the match report: not a second match report. Open with what the scale of the win says about this team, then go behind the scenes: the plan during the week, the players who were outstanding, the beaten side, and what the dressing room now believes it can do.",
   upset: "A FEATURE ON A SHOCK RESULT, published alongside the match report. Open with the size of the upset (the gap in the table is in the brief), then how the underdog did it, the hero, the reaction, and whether it can be a turning point.",
-  title: "A CHAMPIONS FEATURE: the club has won the league. Celebratory but grounded: the record, the decisive spells, the players who made it happen, the manager's work, and the place of this title in the club's story. Use the season record and storylines in the brief.",
-  relegation: "A RELEGATION FEATURE: the club has gone down. Sober and analytical: the record, where it went wrong, the players and decisions that defined it, and the questions for next season. No mockery.",
-  cup_win: "A CUP-WIN FEATURE: the club has won a cup final. The final itself (score and scorers are in the brief), the road to the final from earlier results, the heroes, and what the trophy means.",
+  title: "A CHAMPIONS FEATURE: the club has won the league. Celebratory but grounded: the record, the decisive spells, the players who made it happen, the manager's work, and the place of this title in the club's story. Take the reader into the night itself: the dressing room, the streets, the people who waited for this. Use the season record and storylines in the brief.",
+  relegation: "A RELEGATION FEATURE: the club has gone down. Sober and analytical: the record, where it went wrong, the players and decisions that defined it, and the questions for next season. Show the people it hurts, on the pitch and in the town. No mockery.",
+  cup_win: "A CUP-WIN FEATURE: the club has won a cup final. The final itself (score and scorers are in the brief), the road to the final from earlier results, the heroes, the scenes after the whistle, and what the trophy means.",
 };
 
 export function buildUserPrompt({ save, event, context, angle, variant, special, period, player }: GenerateArticleRequest): string {
   if (player) {
     const lines = [...saveBrief(save, context, event.date), "", `PLAYER FILE ON ${player.name} (verified facts):`, ...player.facts.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
-    lines.push(`ANGLE: a player feature on ${player.name}. Open with the one thing that defines his time at the club so far, then tell his story in order: how he arrived, the matches that shaped him, his numbers and whether he is rising or fading, and what comes next. Keep the focus on him, not on the team. Category: Feature.`);
+    lines.push(`ANGLE: a player feature on ${player.name}. Open with the one thing that defines his time at the club so far, then tell his story in order: how he arrived, the matches that shaped him, his numbers and whether he is rising or fading, and what comes next. Let him speak, let a team-mate or coach speak about him, and give him the small human details that make him a character. Keep the focus on him, not on the team. Category: Feature.`);
     lines.push(`Suggested publications: ${PUBLICATIONS.join(", ")}.`);
     return lines.join("\n");
   }
   if (period) {
     const lines = [...saveBrief(save, context, period.to), "", "FORM ANALYSIS BRIEF (verified numbers):", ...period.lines.map((l) => `- ${l}`), "", ...historyBrief(context), ""];
-    lines.push(`ANGLE: an analysis piece on ${save.clubName}'s ${period.label}. Open with a clear verdict (improving, stalling, in crisis, flying), then prove it: the record and points per game, the comparison with the period before, who has carried the team and who has dipped, squad changes and injuries, and the league position. End with what has to change or continue. Category: Analysis.`);
+    lines.push(`ANGLE: an analysis piece on ${save.clubName}'s ${period.label}. Open with a clear verdict (improving, stalling, in crisis, flying), then tell the period as a story with a beginning, a turn and an open end: what the mood was, what changed it, who carried the team and who has gone quiet, what is said inside the club. This piece may use up to six numbers as proof. End with what has to change or continue. Category: Analysis.`, storySpark(event, variant));
     lines.push(`Suggested publications: ${PUBLICATIONS.join(", ")}.`);
     if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a different headline and argument.`);
     return lines.join("\n");
@@ -158,6 +171,7 @@ export function buildUserPrompt({ save, event, context, angle, variant, special,
   const lines: string[] = [...saveBrief(save, context, event.date), "", ...eventBrief(event), "", ...historyBrief(context), ""];
   if (special) lines.push(`SPECIAL: ${special.note}`, `WRITE ${SPECIAL_NOTE[special.kind]} Category: Feature.`, "");
   lines.push(`ANGLE: ${ANGLE_NOTE[angle ?? (event.match ? "match_report" : event.transfer ? "transfer" : "news")]}. Suggested publications: ${PUBLICATIONS.join(", ")}.`);
+  lines.push(storySpark(event, variant, Boolean(special)));
   if (variant && variant > 0) lines.push(`This is alternative version #${variant + 1}: choose a clearly different headline, structure and angle from a standard write-up.`);
   return lines.join("\n");
 }
