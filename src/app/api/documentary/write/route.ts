@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { aiEnabled, completeJSON } from "@/lib/ai/openai";
-import { aiFallback, readJson, requireUser } from "@/lib/api";
+import { completeJSON } from "@/lib/ai/openai";
+import { aiFallback, readJson, mayUseAI } from "@/lib/api";
 import { CHAPTER_SYSTEM, RIVALRY_SYSTEM, docPrompt, writeDemoChapter, writeDemoRivalry, type DocWriteRequest } from "@/lib/documentary/writer";
 
 // AI calls can take a while; the default limit on some Vercel plans is 10 seconds.
@@ -20,15 +20,13 @@ const Draft = z.object({
 });
 
 export async function POST(req: Request) {
-  const denied = await requireUser(req);
-  if (denied) return denied;
   const body = await readJson<DocWriteRequest>(req);
   if (!body?.save || !body.context || !Array.isArray(body.facts) || (body.kind === "chapter" ? !body.chapter : body.kind === "rivalry" ? !body.report : true)) {
     return NextResponse.json({ error: "There's nothing to write about yet." }, { status: 400 });
   }
   body.facts = body.facts.slice(0, 20).map((f) => String(f).slice(0, 6000));
 
-  if (!aiEnabled()) {
+  if (!(await mayUseAI(req))) {
     const draft = body.kind === "chapter" ? writeDemoChapter(body) : writeDemoRivalry(body);
     return NextResponse.json({ draft, source: "demo" });
   }

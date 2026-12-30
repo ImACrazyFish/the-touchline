@@ -1,13 +1,14 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { aiProblem } from "./ai/openai";
+import { aiEnabled, aiProblem } from "./ai/openai";
 import { supabaseServerConfigured, userFromRequest } from "./supabase/server";
 
-/** When accounts are on, only signed-in users may spend AI credit. Returns an error response or null. */
-export async function requireUser(req: Request): Promise<NextResponse | null> {
-  if (!supabaseServerConfigured()) return null;
-  const userId = await userFromRequest(req);
-  return userId ? null : NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+/**
+ * May this request use the AI? With a database, only a browser linked to someone's clubs may spend the
+ * AI allowance. The address is public, so everyone else gets the built-in writer.
+ */
+export async function mayUseAI(req: Request): Promise<boolean> {
+  return aiEnabled() && (!supabaseServerConfigured() || (await userFromRequest(req)) !== null);
 }
 
 /**

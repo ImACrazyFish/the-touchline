@@ -9,7 +9,7 @@ export default function DashboardPage() {
   const { canEdit } = useTouchline();
   return (
     <div className="fade-in space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-y-3">
         <p className="kicker">Dashboard</p>
         <div className="flex gap-2">
           <SyncWithFm />

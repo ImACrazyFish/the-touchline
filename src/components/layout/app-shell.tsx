@@ -1,22 +1,20 @@
 "use client";
-import { FlaskConical, Menu, PlusCircle, X } from "lucide-react";
+import { FlaskConical, Link2Off, Menu, PlusCircle, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useTouchline } from "@/components/providers/touchline";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState, Skeleton } from "@/components/ui/panel";
-import { AuthScreen } from "./auth-screen";
+import { ClubBar } from "./club-switcher";
 import { Logo } from "./logo";
 import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { ready, needsAuth, save, mode, status, moving, loadError } = useTouchline();
+  const { ready, unlinked, save, mode, status, moving, loadError } = useTouchline();
   const [drawer, setDrawer] = useState(false);
   const path = usePathname();
 
-  if (needsAuth) return <AuthScreen />;
-
-  const saveOptional = path.startsWith("/saves") || path.startsWith("/settings") || path.startsWith("/join");
+  const saveOptional = path.startsWith("/saves") || path.startsWith("/settings") || path.startsWith("/open");
 
   return (
     <div className="min-h-dvh lg:pl-64">
@@ -39,7 +37,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {(mode === "demo" || !status.ai) && (
+      {!ready || loadError ? null : unlinked ? (
+        <div className="flex items-start gap-2 border-b border-draw/40 bg-draw/5 px-4 py-2 text-xs text-chalk md:px-8" role="status">
+          <Link2Off className="mt-0.5 size-3.5 shrink-0 text-draw" />
+          <span>
+            <strong className="font-semibold">This browser isn&apos;t linked to your clubs.</strong>{" "}
+            You see only what this browser keeps itself. Your clubs and stories are safe: open your private link here once. You find it under My Save Settings on a device that shows your clubs.
+          </span>
+        </div>
+      ) : (mode === "demo" || !status.ai) && (
         <div className="flex items-center gap-2 border-b border-pitch-700/60 bg-pitch-900/60 px-4 py-2 text-xs text-pitch-100 md:px-8">
           <FlaskConical className="size-3.5 shrink-0 text-pitch-300" />
           <span>
@@ -49,6 +55,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
       )}
+
+      {ready && !loadError && <ClubBar />}
 
       <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-10">
         {ready && loadError && (

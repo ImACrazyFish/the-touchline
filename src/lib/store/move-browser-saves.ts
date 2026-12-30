@@ -5,8 +5,8 @@ import type { Save } from "../types";
 import { readBrowserDb, type BrowserDb } from "./local-store";
 import { eventRows, fromArticle, insertRows, insertSave, type Row } from "./supabase-store";
 
-// The first time someone signs in on a browser that already holds careers, those careers move to
-// their account, stories and all. The browser's copy stays where it is as a backup. What moved is
+// The first time a browser that already holds careers is linked to your clubs in the database, those
+// careers move there too, stories and all. The browser's copy stays where it is as a backup. What moved is
 // noted in this browser, so nothing is moved twice; a move that broke off starts that save again.
 
 const MOVED = "touchline:moved-saves";
@@ -31,12 +31,12 @@ async function move(userId: string, onProgress: (text: string) => void): Promise
   const result: MoveResult = { moved: [], failed: [] };
   const db = readBrowserDb();
   if (!db) return result;
-  // The first account to sign in on this browser gets its saves; anyone after that starts clean.
+  // The first private link opened in this browser gets its saves; a different one after that starts clean.
   const known = readMoved();
   const todo = db.saves.filter((s) => !s.isDemo && !known[s.id]?.done && (!known[s.id] || known[s.id].userId === userId));
   if (Object.values(known).some((k) => k.userId !== userId)) return result;
   for (const [i, save] of todo.entries()) {
-    onProgress(`Moving ${save.clubName} to your account${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ""}`);
+    onProgress(`Moving ${save.clubName} to your other clubs${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ""}`);
     const started = known[save.id]?.id;
     const id = crypto.randomUUID();
     try {
